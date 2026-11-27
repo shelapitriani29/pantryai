@@ -18,7 +18,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import Boolean, create_engine, text
 from app import create_app
 from app.extensions import db
 import app.models  # noqa: F401
@@ -96,9 +96,21 @@ def migrate_to_supabase(supabase_db_url: str, snapshot: dict[str, list[dict]]) -
                 print(f"[SKIP] {table}: already has {existing} rows")
                 continue
             cols = list(rows[0].keys())
+            tbl_obj = db.metadata.tables.get(table)
+            bool_cols = {
+                c.name for c in tbl_obj.columns if isinstance(c.type, Boolean)
+            } if tbl_obj is not None else set()
+            clean_rows = []
+            for r in rows:
+                nr = dict(r)
+                for bc in bool_cols:
+                    if bc in nr and nr[bc] is not None:
+                        nr[bc] = bool(nr[bc])
+                clean_rows.append(nr)
+
             col_list = ", ".join(cols)
             param_list = ", ".join(f":{c}" for c in cols)
-            conn.execute(text(f"INSERT INTO {table} ({col_list}) VALUES ({param_list})"), rows)
+            conn.execute(text(f"INSERT INTO {table} ({col_list}) VALUES ({param_list})"), clean_rows)
             conn.execute(
                 text(
                     f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), COALESCE((SELECT MAX(id) FROM {table}), 1), true)"
@@ -111,13 +123,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Backup MySQL and migrate PantryAI data to Supabase PostgreSQL.")
     parser.add_argument("--backup-only", action="store_true", help="Only export MySQL backup JSON.")
     parser.add_argument("--migrate", action="store_true", help="Create schema and migrate data to SUPABASE_DB_URL.")
+    parser.add_argument("--backup-file", type=str, default="", help="Use an existing MySQL backup JSON file for --migrate.")
     args = parser.parse_args()
 
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_file = BASE_DIR / "backups" / f"mysql_backup_{ts}.json"
-    snapshot = backup_mysql(backup_file)
-    total_rows = sum(len(v) for v in snapshot.values())
-    print(f"MySQL backup saved: {backup_file} ({len(snapshot)} tables, {total_rows} rows)")
+    if args.backup_file and Path(args.backup_file).is_file():
+        backup_file = Path(args.backup_file)
+        snapshot = json.loads(backup_file.read_text(encoding="utf-8"))
+        total_rows = sum(len(v) for v in snapshot.values())
+        print(f"Loaded existing backup: {backup_file} ({len(snapshot)} tables, {total_rows} rows)")
+    else:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_file = BASE_DIR / "backups" / f"mysql_backup_{ts}.json"
+        snapshot = backup_mysql(backup_file)
+        total_rows = sum(len(v) for v in snapshot.values())
+        print(f"MySQL backup saved: {backup_file} ({len(snapshot)} tables, {total_rows} rows)")
 
     if args.migrate:
         sb_url = os.environ.get("SUPABASE_DB_URL", "").strip()
