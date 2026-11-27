@@ -7,11 +7,24 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 
-def _build_mysql_uri() -> str:
-    """Build MySQL SQLAlchemy URI from environment variables."""
-    direct_url = os.environ.get("DATABASE_URL", "").strip()
-    if direct_url:
-        return direct_url
+def _normalize_postgres_uri(raw_url: str) -> str:
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg2://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    if url.startswith("postgresql+psycopg2://") and "sslmode=" not in url and ".supabase." in url:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}sslmode=require"
+    return url
+
+
+def _build_database_uri() -> str:
+    """Build SQLAlchemy URI: prioritize SUPABASE_DB_URL / DATABASE_URL, fallback to MySQL env vars."""
+    for env_key in ("SUPABASE_DB_URL", "DATABASE_URL"):
+        direct_url = os.environ.get(env_key, "").strip()
+        if direct_url:
+            return _normalize_postgres_uri(direct_url)
 
     user = os.environ.get("DB_USER", "root")
     password = quote_plus(os.environ.get("DB_PASSWORD", ""))
@@ -26,12 +39,19 @@ class Config:
     WTF_CSRF_ENABLED = os.environ.get("WTF_CSRF_ENABLED", "True").lower() == "true"
     WTF_CSRF_TIME_LIMIT = 3600
 
-    SQLALCHEMY_DATABASE_URI = _build_mysql_uri()
+    SQLALCHEMY_DATABASE_URI = _build_database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_pre_ping": True,
         "pool_recycle": 280,
     }
+
+    # Supabase Configuration (PostgreSQL + Storage)
+    SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+    SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    SUPABASE_STORAGE_BUCKET = os.environ.get("SUPABASE_STORAGE_BUCKET", "pantryai-recipes").strip()
+    SUPABASE_STORAGE_PRIVATE = os.environ.get("SUPABASE_STORAGE_PRIVATE", "False").lower() == "true"
 
     # Session & Cookie Security
     SESSION_COOKIE_HTTPONLY = True
@@ -55,7 +75,12 @@ class Config:
     IMAGE_SIZE = os.environ.get("IMAGE_SIZE", "800x600").strip()
     IMAGE_ASPECT_RATIO = os.environ.get("IMAGE_ASPECT_RATIO", "4:3").strip()
     IMAGE_QUALITY = os.environ.get("IMAGE_QUALITY", "standard").strip()
-    GENERATED_IMAGE_FOLDER = os.path.join(BASE_DIR, "app", "static", "generated_images")
+    IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+    GENERATED_IMAGE_FOLDER = (
+        "/tmp/pantryai_generated_images"
+        if IS_VERCEL
+        else os.path.join(BASE_DIR, "app", "static", "generated_images")
+    )
 
     # Rate Limiting
     RATELIMIT_STORAGE_URI = os.environ.get("RATELIMIT_STORAGE_URI", "memory://")
@@ -63,7 +88,7 @@ class Config:
 
     # Uploads
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH_MB", "5")) * 1024 * 1024
-    UPLOAD_FOLDER = os.path.join(BASE_DIR, "app", "static", "uploads")
+    UPLOAD_FOLDER = "/tmp/pantryai_uploads" if IS_VERCEL else os.path.join(BASE_DIR, "app", "static", "uploads")
     ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 
     # Seed defaults (read from env during CLI seed only)

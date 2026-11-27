@@ -661,3 +661,51 @@ def test_generator_unique_images_layout_persistence_and_failed_regenerate(app, c
     assert synced_hist["results"][0]["image_url"] == regen_img["image_url"]
     assert synced_hist["results"][0]["image_status"] == "completed"
 
+
+def test_supabase_storage_postgres_uri_and_vercel_entrypoint(app, monkeypatch):
+    from pathlib import Path
+    from io import BytesIO
+    from PIL import Image
+    import json
+    from config import _normalize_postgres_uri
+    from app.services.storage_service import SupabaseStorageService
+    from app.ai.image_providers import service as img_service
+
+    # 1. Verify PostgreSQL URI normalization for Supabase
+    uri = _normalize_postgres_uri("postgres://postgres.abc:pass@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres")
+    assert uri.startswith("postgresql+psycopg2://")
+    assert "sslmode=require" in uri
+
+    # 2. Verify Vercel files & entry point
+    assert Path("api/index.py").is_file()
+    vjson = json.loads(Path("vercel.json").read_text(encoding="utf-8"))
+    assert vjson["builds"][0]["src"] == "api/index.py"
+    assert Path("migrations/supabase_rls_policies.sql").is_file()
+
+    # 3. Verify Supabase Storage upload path structure recipes/{user_id}/{recipe_id}/...
+    buf = BytesIO()
+    Image.new("RGB", (64, 64), (164, 117, 81)).save(buf, format="PNG")
+    fake_png = buf.getvalue()
+
+    uploaded = {}
+    with app.app_context():
+        app.config["SUPABASE_URL"] = "https://hcarldvwpwhewvgdzkvn.supabase.co"
+        app.config["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-key"
+        app.config["SUPABASE_STORAGE_BUCKET"] = "pantryai-recipes"
+
+        def fake_upload(object_path, data, content_type="image/png"):
+            uploaded["path"] = object_path
+            uploaded["size"] = len(data)
+            return f"https://hcarldvwpwhewvgdzkvn.supabase.co/storage/v1/object/public/pantryai-recipes/{object_path}", object_path
+
+        monkeypatch.setattr(SupabaseStorageService, "upload_bytes", staticmethod(fake_upload))
+        url, key = img_service.ImageGenerationService._save_png_bytes(
+            fake_png,
+            prefix="recipe_99",
+            storage_object_path="recipes/7/99/abc.png",
+        )
+        assert url == "https://hcarldvwpwhewvgdzkvn.supabase.co/storage/v1/object/public/pantryai-recipes/recipes/7/99/abc.png"
+        assert key == "recipes/7/99/abc.png"
+        assert uploaded["size"] == len(fake_png)
+
+

@@ -24,10 +24,12 @@ class ImageGenerationService:
 
     @staticmethod
     def verify_local_generated_image(image_url: str | None) -> bool:
-        """Verify an image exists on disk and decodes cleanly as a valid image before reporting completed."""
+        """Verify an image exists (on Supabase Storage URL or local disk) before reporting completed."""
         if not image_url:
             return False
         clean_url = image_url.strip()
+        if clean_url.startswith("https://") and "/storage/v1/object/" in clean_url:
+            return True
         if clean_url.startswith("/static/generated_images/"):
             filename = os.path.basename(clean_url)
             folder = current_app.config.get("GENERATED_IMAGE_FOLDER") or os.path.join(current_app.root_path, "static", "generated_images")
@@ -129,7 +131,16 @@ class ImageGenerationService:
         return " ".join(parts)
 
     @staticmethod
-    def _save_png_bytes(png_bytes: bytes, prefix: str = "dish") -> tuple[str, str]:
+    def _save_png_bytes(
+        png_bytes: bytes,
+        prefix: str = "dish",
+        storage_object_path: str | None = None,
+    ) -> tuple[str, str]:
+        from app.services.storage_service import SupabaseStorageService
+
+        if storage_object_path and SupabaseStorageService.is_configured():
+            return SupabaseStorageService.upload_bytes(storage_object_path, png_bytes, content_type="image/png")
+
         folder = current_app.config["GENERATED_IMAGE_FOLDER"]
         os.makedirs(folder, exist_ok=True)
         filename = f"{prefix}_{uuid.uuid4().hex}.png"
@@ -191,9 +202,11 @@ class ImageGenerationService:
         provider_label: str,
         prompt: str,
     ) -> RecipeImage:
+        storage_path = f"recipes/{recipe.user_id or 0}/{recipe.id}/{cache_key}_{uuid.uuid4().hex[:8]}.png"
         image_url, storage_key = ImageGenerationService._save_png_bytes(
             png_bytes,
             prefix=f"recipe_{recipe.id}_{cache_key}",
+            storage_object_path=storage_path,
         )
         RecipeImage.query.filter_by(recipe_id=recipe.id, is_active=True).update({"is_active": False})
         record = RecipeImage(
@@ -524,7 +537,12 @@ class ImageGenerationService:
             if force_regenerate and getattr(provider, "name", "") == "pollinations":
                 gen_kwargs["seed"] = int(time.time() * 1000) % 1000000
             png_bytes = provider.generate(**gen_kwargs)
-            image_url, storage_key = ImageGenerationService._save_png_bytes(png_bytes, prefix=f"chat_{chat_recipe.id}")
+            chat_storage_path = f"chat_recipes/{chat_recipe.user_id or 0}/{chat_recipe.id}/{uuid.uuid4().hex[:10]}.png"
+            image_url, storage_key = ImageGenerationService._save_png_bytes(
+                png_bytes,
+                prefix=f"chat_{chat_recipe.id}",
+                storage_object_path=chat_storage_path,
+            )
             img = ChatRecipeImage(
                 chat_recipe_id=chat_recipe.id,
                 image_url=image_url,

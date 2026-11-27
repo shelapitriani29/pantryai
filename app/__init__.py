@@ -12,7 +12,10 @@ def create_app(config_name: str | None = None) -> Flask:
     flask_app = Flask(__name__)
     flask_app.config.from_object(cfg_class)
 
-    os.makedirs(flask_app.config["UPLOAD_FOLDER"], exist_ok=True)
+    try:
+        os.makedirs(flask_app.config["UPLOAD_FOLDER"], exist_ok=True)
+    except OSError:
+        pass
 
     # Extensions
     db.init_app(flask_app)
