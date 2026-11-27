@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Pantry Saya – PantryAI{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold text-slate-800">Pantry & Bahan Makanan</h1>
+    <p class="text-sm text-slate-500">Catat stok bahan di rumah agar AI bisa merekomendasikan masakan yang tepat.</p>
+  </div>
+  <button id="open-add-pantry-btn" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl btn-emerald text-sm font-semibold">
+    <i class="fa-solid fa-plus"></i> Tambah Bahan Makanan
+  </button>
+</div>
+
+<!-- Alert Bahan Mendekati Kedaluwarsa / Hampir Habis -->
+<div id="pantry-alerts" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+  <div class="card-premium p-4 flex items-center gap-3">
+    <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-boxes-stacked"></i></div>
+    <div>
+      <p id="stat-total" class="text-xl font-bold text-slate-800">{{ summary.total_count }}</p>
+      <p class="text-xs text-slate-500">Total Bahan Tersedia</p>
+    </div>
+  </div>
+  <div class="card-premium p-4 flex items-center gap-3">
+    <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i class="fa-solid fa-hourglass-half"></i></div>
+    <div>
+      <p id="stat-expiring" class="text-xl font-bold text-amber-600">{{ summary.expiring_soon_count + summary.expired_count }}</p>
+      <p class="text-xs text-slate-500">Mendekati / Lewat Kedaluwarsa</p>
+    </div>
+  </div>
+  <div class="card-premium p-4 flex items-center gap-3">
+    <div class="w-11 h-11 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center"><i class="fa-solid fa-triangle-exclamation"></i></div>
+    <div>
+      <p id="stat-low" class="text-xl font-bold text-orange-500">{{ summary.low_stock_count }}</p>
+      <p class="text-xs text-slate-500">Ditandai Hampir Habis</p>
+    </div>
+  </div>
+</div>
+
+<!-- Search & Filter Bar -->
+<div class="card-premium p-4 mb-6">
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+    <div class="md:col-span-2 relative">
+      <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+      <input id="pantry-search" type="text" placeholder="Cari bahan makanan (misal: ayam, telur, bayam)..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm">
+    </div>
+    <select id="pantry-category-filter" class="px-3.5 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm bg-white">
+      <option value="Semua">Semua Kategori</option>
+      {% for cat in categories %}
+      <option value="{{ cat }}">{{ cat }}</option>
+      {% endfor %}
+    </select>
+    <select id="pantry-status-filter" class="px-3.5 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm bg-white">
+      <option value="">Semua Status</option>
+      <option value="expiring_soon">Mendekati Kedaluwarsa</option>
+      <option value="low_stock">Hampir Habis</option>
+      <option value="expired">Sudah Kedaluwarsa</option>
+    </select>
+  </div>
+</div>
+
+<!-- Pantry Items Grid -->
+<div id="pantry-list-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+  <!-- Rendered dynamically by pantry.js -->
+</div>
+
+<div id="pantry-empty-state" class="hidden card-premium p-12 text-center">
+  <div class="w-16 h-16 mx-auto rounded-2xl bg-sage-50 text-sage-500 flex items-center justify-center text-2xl mb-3">
+    <i class="fa-solid fa-basket-shopping"></i>
+  </div>
+  <h3 class="text-lg font-bold text-slate-800">Pantry Masih Kosong</h3>
+  <p class="text-sm text-slate-500 mt-1 max-w-md mx-auto">Tambahkan bahan makanan yang Anda miliki di dapur atau kulkas untuk mulai mendapatkan ide masakan AI.</p>
+  <button type="button" onclick="document.getElementById('open-add-pantry-btn').click()" class="mt-4 px-5 py-2.5 rounded-xl btn-emerald text-sm font-semibold">Tambah Bahan Pertama</button>
+</div>
+
+<!-- Modal Tambah / Edit Bahan -->
+<div id="pantry-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-4">
+      <h2 id="pantry-modal-title" class="text-lg font-bold text-slate-800">Tambah Bahan Makanan</h2>
+      <button id="close-pantry-modal" type="button" class="p-2 rounded-lg text-slate-400 hover:bg-sage-50"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+    <form id="pantry-form" class="space-y-4">
+      <input type="hidden" id="pantry-item-id" value="">
+      <div class="relative">
+        <label class="block text-sm font-medium text-slate-700 mb-1">Nama Bahan *</label>
+        <input id="pantry-name" type="text" required autocomplete="off" placeholder="Ketik untuk mencari (misal: Dada ayam, Telur...)" class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm">
+        <div id="autocomplete-dropdown" class="hidden absolute z-20 left-0 right-0 mt-1 bg-white border border-sage-200 rounded-xl shadow-lg max-h-48 overflow-y-auto"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Jumlah *</label>
+          <input id="pantry-quantity" type="number" step="0.1" min="0.1" value="1" required class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Satuan *</label>
+          <select id="pantry-unit" class="w-full px-3.5 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm bg-white">
+            {% for u in units %}
+            <option value="{{ u }}">{{ u }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Kategori</label>
+          <select id="pantry-category" class="w-full px-3.5 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm bg-white">
+            {% for cat in categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Tanggal Kedaluwarsa</label>
+          <input id="pantry-expiry" type="date" class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm">
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Catatan (Opsional)</label>
+        <input id="pantry-notes" type="text" placeholder="Misal: di freezer rak atas" class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm">
+      </div>
+
+      <label class="flex items-center gap-2.5 p-3 rounded-xl bg-orange-50/70 border border-orange-200/70 cursor-pointer">
+        <input id="pantry-low-stock" type="checkbox" class="rounded text-orange-500 focus:ring-orange-500">
+        <span class="text-sm font-medium text-slate-700">Tandai sebagai bahan hampir habis</span>
+      </label>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancel-pantry-modal" type="button" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-medium">Batal</button>
+        <button type="submit" class="px-5 py-2.5 rounded-xl btn-emerald text-sm font-semibold">Simpan Bahan</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/pantry.js"></script>
+{% endblock %}

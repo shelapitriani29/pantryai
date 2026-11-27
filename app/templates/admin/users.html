@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Kelola Pengguna – Admin PantryAI{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <div>
+    <h1 class="text-2xl font-bold text-slate-800">Daftar Pengguna</h1>
+    <p class="text-sm text-slate-500">Informasi sensitif dan kata sandi pengguna terenkripsi dan tidak pernah ditampilkan.</p>
+  </div>
+  <a href="{{ url_for('admin.dashboard') }}" class="px-4 py-2 rounded-xl bg-white border border-sage-200 text-xs font-semibold text-slate-700">Kembali</a>
+</div>
+
+<div class="card-premium p-5 overflow-x-auto">
+  <table class="w-full text-sm text-left">
+    <thead>
+      <tr class="border-b border-sage-100 text-xs text-slate-400 uppercase">
+        <th class="py-3 pr-4">Nama</th>
+        <th class="py-3 pr-4">Email</th>
+        <th class="py-3 pr-4">Role</th>
+        <th class="py-3 pr-4">Status</th>
+        <th class="py-3 pr-4">Terdaftar</th>
+        <th class="py-3">Aksi</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-sage-100">
+      {% for u in users %}
+      <tr>
+        <td class="py-3 pr-4 font-semibold text-slate-800">{{ u.name }}</td>
+        <td class="py-3 pr-4 text-slate-600">{{ u.email }}</td>
+        <td class="py-3 pr-4"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold {{ 'bg-emerald-100 text-emerald-700' if u.role == 'admin' else 'bg-sage-100 text-sage-700' }}">{{ u.role }}</span></td>
+        <td class="py-3 pr-4"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold {{ 'bg-emerald-50 text-emerald-700' if u.is_active else 'bg-rose-50 text-rose-700' }}">{{ 'Aktif' if u.is_active else 'Nonaktif' }}</span></td>
+        <td class="py-3 pr-4 text-xs text-slate-400">{{ u.created_at.strftime('%d %b %Y') }}</td>
+        <td class="py-3">
+          {% if u.id != current_user.id %}
+          <div class="flex gap-2">
+            <form method="POST">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <input type="hidden" name="action" value="toggle_active">
+              <button type="submit" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700">{{ 'Nonaktifkan' if u.is_active else 'Aktifkan' }}</button>
+            </form>
+            <form method="POST">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <input type="hidden" name="action" value="toggle_role">
+              <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-xs font-medium text-emerald-700">Ubah Role</button>
+            </form>
+          </div>
+          {% else %}
+          <span class="text-xs text-slate-400">Akun Anda</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

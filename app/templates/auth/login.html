@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Masuk – PantryAI{% endblock %}
+{% block auth_content %}
+<div class="card-premium p-8">
+  <div class="text-center mb-6">
+    <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-emerald-600 to-sage-500 flex items-center justify-center text-white text-2xl shadow-lg mb-3">
+      <i class="fa-solid fa-seedling"></i>
+    </div>
+    <h1 class="text-2xl font-bold text-slate-800">Masuk ke Pantry<span class="text-emerald-600">AI</span></h1>
+    <p class="text-sm text-slate-500 mt-1">Ubah isi kulkas menjadi hidangan spesial hari ini.</p>
+  </div>
+
+  <form method="POST" class="space-y-4">
+    {{ form.hidden_tag() }}
+    <div>
+      <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
+      {{ form.email(class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm", placeholder="nama@email.com") }}
+      {% for err in form.email.errors %}<p class="text-xs text-rose-600 mt-1">{{ err }}</p>{% endfor %}
+    </div>
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <label class="text-sm font-medium text-slate-700">Password</label>
+        <a href="{{ url_for('auth.forgot_password') }}" class="text-xs font-medium text-emerald-600 hover:underline">Lupa password?</a>
+      </div>
+      {{ form.password(class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm", placeholder="••••••••") }}
+      {% for err in form.password.errors %}<p class="text-xs text-rose-600 mt-1">{{ err }}</p>{% endfor %}
+    </div>
+    <label class="flex items-center gap-2 text-sm text-slate-600">
+      {{ form.remember(class="rounded border-sage-300 text-emerald-600 focus:ring-emerald-500") }}
+      Ingat saya di perangkat ini
+    </label>
+    <button type="submit" class="w-full py-3 rounded-xl btn-emerald font-semibold text-sm">Masuk Sekarang</button>
+  </form>
+
+  <p class="text-center text-sm text-slate-500 mt-6">
+    Belum punya akun?
+    <a href="{{ url_for('auth.register') }}" class="font-semibold text-emerald-600 hover:underline">Daftar Gratis</a>
+  </p>
+</div>
+{% endblock %}

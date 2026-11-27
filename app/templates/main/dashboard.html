@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – PantryAI{% endblock %}
+{% block content %}
+<!-- Hero Greeting & Primary CTA -->
+<div class="card-premium p-6 sm:p-8 bg-gradient-to-br from-emerald-700 via-emerald-600 to-sage-500 text-white mb-7 border-0 relative overflow-hidden">
+  <div class="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+    <div class="max-w-xl">
+      <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur text-xs font-semibold mb-3">
+        <i class="fa-solid fa-sparkles text-orange-300"></i> Dapur Pintar Berbasis AI
+      </span>
+      <h1 class="text-2xl sm:text-3xl font-bold leading-tight">{{ greeting }}, {{ current_user.name }}!</h1>
+      <p class="text-emerald-50 text-sm sm:text-base mt-2">
+        {% if pantry_summary.total_count > 0 %}
+          Anda memiliki <strong>{{ pantry_summary.total_count }} bahan</strong> di pantry.
+          {% if pantry_summary.expiring_soon_count > 0 %}
+            Ada <strong class="text-orange-200">{{ pantry_summary.expiring_soon_count }} bahan</strong> mendekati kedaluwarsa — yuk segera olah!
+          {% endif %}
+        {% else %}
+          Mulai tambahkan bahan makanan yang ada di kulkas Anda atau langsung racik resep dengan AI.
+        {% endif %}
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-3 shrink-0">
+      <a href="{{ url_for('recipes.generator_page') }}" class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-2xl btn-orange font-bold text-sm shadow-lg">
+        <i class="fa-solid fa-wand-magic-sparkles"></i> Generate Recipe with AI
+      </a>
+      <a href="{{ url_for('recipes.ai_chat_page') }}" class="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition">
+        <i class="fa-solid fa-comments"></i> Chat AI (Cek Bahan & Harga)
+      </a>
+      <a href="{{ url_for('pantry.pantry_page') }}" class="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition">
+        <i class="fa-solid fa-plus"></i> Kelola Pantry
+      </a>
+    </div>
+  </div>
+</div>
+
+<!-- KPI Summary Cards -->
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-7">
+  <a href="{{ url_for('pantry.pantry_page') }}" class="card-premium card-hover p-4">
+    <div class="flex items-center justify-between">
+      <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-carrot"></i></div>
+      <span class="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Pantry</span>
+    </div>
+    <p class="text-2xl font-bold text-slate-800 mt-3">{{ pantry_summary.total_count }}</p>
+    <p class="text-xs text-slate-500 mt-0.5">Total Bahan</p>
+  </a>
+
+  <a href="{{ url_for('recipes.collection_page', tab='history') }}" class="card-premium card-hover p-4">
+    <div class="flex items-center justify-between">
+      <div class="w-10 h-10 rounded-xl bg-sage-50 text-sage-700 flex items-center justify-center"><i class="fa-solid fa-book-open"></i></div>
+      <span class="text-[11px] font-semibold text-sage-700 bg-sage-100 px-2 py-0.5 rounded-full">Resep</span>
+    </div>
+    <p class="text-2xl font-bold text-slate-800 mt-3">{{ total_recipes_count }}</p>
+    <p class="text-xs text-slate-500 mt-0.5">Total Resep</p>
+  </a>
+
+  <a href="{{ url_for('recipes.collection_page', tab='favorites') }}" class="card-premium card-hover p-4">
+    <div class="flex items-center justify-between">
+      <div class="w-10 h-10 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center"><i class="fa-solid fa-heart"></i></div>
+      <span class="text-[11px] font-semibold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full">Favorit</span>
+    </div>
+    <p class="text-2xl font-bold text-slate-800 mt-3">{{ favorites_count }}</p>
+    <p class="text-xs text-slate-500 mt-0.5">Resep Favorit</p>
+  </a>
+
+  <a href="{{ url_for('pantry.pantry_page') }}" class="card-premium card-hover p-4">
+    <div class="flex items-center justify-between">
+      <div class="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center"><i class="fa-solid fa-triangle-exclamation"></i></div>
+      <span class="text-[11px] font-semibold text-orange-700 bg-orange-50 px-2 py-0.5 rounded-full">Stok</span>
+    </div>
+    <p class="text-2xl font-bold text-slate-800 mt-3">{{ pantry_summary.low_stock_count }}</p>
+    <p class="text-xs text-slate-500 mt-0.5">Hampir Habis</p>
+  </a>
+
+  <a href="{{ url_for('pantry.pantry_page') }}" class="card-premium card-hover p-4">
+    <div class="flex items-center justify-between">
+      <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i class="fa-solid fa-clock"></i></div>
+      <span class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">Exp</span>
+    </div>
+    <p class="text-2xl font-bold text-slate-800 mt-3">{{ pantry_summary.expiring_soon_count + pantry_summary.expired_count }}</p>
+    <p class="text-xs text-slate-500 mt-0.5">Hampir Kedaluwarsa</p>
+  </a>
+
+  <a href="{{ url_for('shopping.shopping_page') }}" class="card-premium card-hover p-4">
+    <div class="flex items-center justify-between">
+      <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center"><i class="fa-solid fa-cart-shopping"></i></div>
+      <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Belanja</span>
+    </div>
+    <p class="text-2xl font-bold text-slate-800 mt-3">{{ shopping_pending_items|length }}</p>
+    <p class="text-xs text-slate-500 mt-0.5">Perlu Dibeli</p>
+  </a>
+</div>
+
+<!-- Statistik Pantry & Shopping List Ringkas -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-7">
+  <div class="lg:col-span-2 card-premium p-5">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-base font-bold text-slate-800">Distribusi Bahan Pantry per Kategori</h2>
+        <p class="text-xs text-slate-500">Visualisasi stok dapur Anda saat ini</p>
+      </div>
+      <a href="{{ url_for('pantry.pantry_page') }}" class="text-xs font-semibold text-emerald-600 hover:underline">Kelola Pantry</a>
+    </div>
+    {% if pantry_chart_labels %}
+    <div class="h-52"><canvas id="pantryChart"></canvas></div>
+    {% else %}
+    <div class="h-40 flex flex-col items-center justify-center bg-sage-50/50 rounded-xl text-center">
+      <p class="text-xs text-slate-500">Belum ada bahan di pantry untuk ditampilkan di grafik.</p>
+      <a href="{{ url_for('pantry.pantry_page') }}" class="mt-2 px-3.5 py-1.5 rounded-lg btn-emerald text-xs font-semibold">Tambah Bahan</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card-premium p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-base font-bold text-slate-800">Shopping List Aktif</h2>
+      <a href="{{ url_for('shopping.shopping_page') }}" class="text-xs font-semibold text-emerald-600 hover:underline">Buka Semua</a>
+    </div>
+    {% if shopping_pending_items %}
+    <ul class="space-y-2">
+      {% for item in shopping_pending_items[:5] %}
+      <li class="flex items-center justify-between p-2.5 rounded-xl bg-sage-50/70 text-xs">
+        <span class="font-semibold text-slate-700 truncate pr-2">{{ item.name }}</span>
+        <span class="text-slate-500 shrink-0">{{ item.quantity }} {{ item.unit }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="h-36 flex flex-col items-center justify-center bg-sage-50/50 rounded-xl text-center">
+      <p class="text-xs text-slate-500">Semua item belanja sudah selesai!</p>
+      <a href="{{ url_for('shopping.shopping_page') }}" class="mt-2 px-3.5 py-1.5 rounded-lg bg-white border border-sage-200 text-xs font-semibold text-slate-700">Lihat Daftar</a>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Rekomendasi Hari Ini & Menu Direncanakan -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-7">
+  <div class="lg:col-span-2">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h2 class="text-lg font-bold text-slate-800">Rekomendasi Masakan Hari Ini</h2>
+        <p class="text-xs text-slate-500">Disesuaikan dengan isi pantry & preferensi diet Anda</p>
+      </div>
+      <a href="{{ url_for('recipes.generator_page') }}" class="text-xs font-semibold text-emerald-600 hover:underline">Racik dengan AI <i class="fa-solid fa-arrow-right ml-1"></i></a>
+    </div>
+
+    {% if recommendations %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {% for rec in recommendations %}
+      {% set r = rec.recipe %}
+      <a href="{{ url_for('recipes.recipe_detail', recipe_id=r.id) }}" class="card-premium card-hover overflow-hidden flex flex-col">
+        <div class="relative h-40 bg-sage-50 overflow-hidden">
+          <img src="{{ rec.image_url }}" alt="{{ r.title }}" onerror="this.onerror=null;this.src='/static/images/recipes/default_dish.png';" class="w-full h-full object-cover">
+          <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/95 text-emerald-700 shadow-xs">
+            {{ rec.match_percentage }}% Cocok
+          </span>
+          <span class="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-orange-500 text-white">
+            {{ r.meal_type }}
+          </span>
+        </div>
+        <div class="p-4 flex-1 flex flex-col">
+          <h3 class="font-bold text-slate-800 line-clamp-1">{{ r.title }}</h3>
+          <p class="text-xs text-slate-500 mt-1 line-clamp-2 flex-1">{{ r.description }}</p>
+          <div class="flex items-center justify-between text-xs text-slate-500 mt-3 pt-3 border-t border-sage-100">
+            <span><i class="fa-regular fa-clock text-emerald-600 mr-1"></i>{{ r.total_time_minutes }} mnt</span>
+            <span><i class="fa-solid fa-signal text-orange-500 mr-1"></i>{{ r.difficulty }}</span>
+            <span><i class="fa-solid fa-user-group text-sage-500 mr-1"></i>{{ r.servings }} porsi</span>
+          </div>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="card-premium p-8 text-center">
+      <p class="text-sm text-slate-500">Belum ada rekomendasi yang sesuai filter diet Anda.</p>
+      <a href="{{ url_for('recipes.generator_page') }}" class="inline-block mt-3 px-4 py-2 rounded-xl btn-emerald text-xs font-semibold">Generate dengan AI</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Sidebar kanan: Planned Meals + Recent History -->
+  <div class="space-y-6">
+    <div class="card-premium p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-slate-800">Menu Direncanakan</h2>
+        <a href="{{ url_for('meal_plan.meal_planner_page') }}" class="text-xs font-semibold text-emerald-600 hover:underline">Lihat Semua</a>
+      </div>
+      {% if planned_today %}
+      <div class="space-y-2.5">
+        {% for item in planned_today %}
+        <a href="{{ url_for('recipes.recipe_detail', recipe_id=item.recipe_id) }}" class="flex items-center gap-3 p-2.5 rounded-xl bg-sage-50/70 hover:bg-emerald-50 transition">
+          <span class="px-2 py-1 rounded-lg bg-white text-[11px] font-bold text-emerald-700 border border-sage-200 shrink-0">{{ item.meal_slot }}</span>
+          <span class="text-sm font-medium text-slate-700 truncate">{{ item.recipe.title }}</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="text-center py-6 bg-sage-50/60 rounded-xl">
+        <i class="fa-regular fa-calendar text-2xl text-sage-500 mb-2"></i>
+        <p class="text-xs text-slate-500">Belum ada meal plan aktif.</p>
+        <a href="{{ url_for('meal_plan.meal_planner_page') }}" class="inline-block mt-2.5 px-3.5 py-1.5 rounded-lg btn-emerald text-xs font-semibold">Buat Meal Plan AI</a>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card-premium p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-slate-800">Riwayat Resep Terakhir</h2>
+        <a href="{{ url_for('recipes.collection_page', tab='history') }}" class="text-xs font-semibold text-emerald-600 hover:underline">Riwayat</a>
+      </div>
+      {% if recent_history %}
+      <div class="space-y-2.5">
+        {% for h in recent_history %}
+        <a href="{{ url_for('recipes.recipe_detail', recipe_id=h.recipe_id) }}" class="flex items-center justify-between p-2.5 rounded-xl hover:bg-sage-50 transition border border-transparent hover:border-sage-100">
+          <div class="min-w-0 pr-2">
+            <p class="text-sm font-semibold text-slate-700 truncate">{{ h.recipe.title }}</p>
+            <p class="text-[11px] text-slate-400">{{ 'Sudah Dimasak' if h.action_type == 'cooked' else 'Dihasilkan AI' }}</p>
+          </div>
+          <i class="fa-solid fa-chevron-right text-xs text-slate-400"></i>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-xs text-slate-500 text-center py-4">Belum ada riwayat resep.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Inspirasi Masakan -->
+<div>
+  <div class="flex items-center justify-between mb-4">
+    <div>
+      <h2 class="text-lg font-bold text-slate-800">Inspirasi Masakan Pilihan</h2>
+      <p class="text-xs text-slate-500">Koleksi ide masakan sehat dan lezat untuk dapur Anda</p>
+    </div>
+  </div>
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+    {% for r in inspirations %}
+    <a href="{{ url_for('recipes.recipe_detail', recipe_id=r.id) }}" class="card-premium card-hover overflow-hidden group">
+      <div class="h-28 bg-sage-50 overflow-hidden">
+        <img src="{{ resolve_recipe_image(r.image_url, r.meal_type, r.title) }}" alt="{{ r.title }}" onerror="this.onerror=null;this.src='/static/images/recipes/default_dish.png';" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+      </div>
+      <div class="p-3">
+        <span class="text-[10px] font-semibold uppercase tracking-wide text-orange-600">{{ r.meal_type }}</span>
+        <h3 class="text-xs font-bold text-slate-800 mt-0.5 line-clamp-2">{{ r.title }}</h3>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if pantry_chart_labels %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const ctx = document.getElementById("pantryChart");
+    if (!ctx) return;
+    new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: {{ pantry_chart_labels|tojson }},
+        datasets: [{
+          label: "Jumlah Bahan",
+          data: {{ pantry_chart_values|tojson }},
+          backgroundColor: ["#A47551", "#C49A6C", "#5C4033", "#D8BFA6", "#8A5F40", "#B68962", "#735847"],
+          borderRadius: 8
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+      }
+    });
+  });
+</script>
+{% endif %}
+{% endblock %}

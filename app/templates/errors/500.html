@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}500 Kesalahan Server – PantryAI{% endblock %}
+{% block content %}
+<div class="card-premium p-10 text-center max-w-lg mx-auto my-10">
+  <div class="w-16 h-16 mx-auto rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl mb-4"><i class="fa-solid fa-triangle-exclamation"></i></div>
+  <h1 class="text-2xl font-bold text-slate-800">Terjadi Kesalahan Server</h1>
+  <p class="text-slate-500 text-sm mt-2">Tim dapur kami sedang menanganinya. Silakan coba beberapa saat lagi.</p>
+  <a href="{{ url_for('main.dashboard') }}" class="inline-flex items-center gap-2 mt-6 px-5 py-2.5 rounded-xl btn-emerald text-sm font-semibold">Kembali ke Dashboard</a>
+</div>
+{% endblock %}
+{% block auth_content %}
+<div class="card-premium p-8 text-center">
+  <h1 class="text-xl font-bold text-slate-800">500 Kesalahan Server</h1>
+  <a href="{{ url_for('auth.login') }}" class="inline-block mt-5 px-5 py-2.5 rounded-xl btn-emerald text-sm font-semibold">Kembali</a>
+</div>
+{% endblock %}

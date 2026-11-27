@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Profil & Keamanan – PantryAI{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-slate-800">Profil & Keamanan Akun</h1>
+  <p class="text-sm text-slate-500">Perbarui informasi profil dan kata sandi akun Anda.</p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="card-premium p-6">
+    <h2 class="text-lg font-bold text-slate-800 mb-4">Edit Profil</h2>
+    <form method="POST" enctype="multipart/form-data" class="space-y-4">
+      {{ profile_form.hidden_tag() }}
+      <input type="hidden" name="action" value="update_profile">
+      <div class="flex items-center gap-4">
+        {% if current_user.avatar_path %}
+        <img src="{{ current_user.avatar_path }}" alt="Avatar" class="w-16 h-16 rounded-2xl object-cover border border-sage-200">
+        {% else %}
+        <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-700 font-bold text-2xl flex items-center justify-center">{{ current_user.name[:1]|upper }}</div>
+        {% endif %}
+        <div class="flex-1">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Foto Profil (PNG/JPG/WEBP, maks. 5MB)</label>
+          {{ profile_form.avatar(class="text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold") }}
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Nama Lengkap</label>
+        {{ profile_form.name(class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm") }}
+        {% for err in profile_form.name.errors %}<p class="text-xs text-rose-600 mt-1">{{ err }}</p>{% endfor %}
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Email</label>
+        <input type="email" value="{{ current_user.email }}" disabled class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-sm">
+      </div>
+      <button type="submit" class="px-5 py-2.5 rounded-xl btn-emerald text-sm font-semibold">Simpan Profil</button>
+    </form>
+  </div>
+
+  <div class="card-premium p-6">
+    <h2 class="text-lg font-bold text-slate-800 mb-4">Ubah Password</h2>
+    <form method="POST" class="space-y-4">
+      {{ pw_form.hidden_tag() }}
+      <input type="hidden" name="action" value="change_password">
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Password Saat Ini</label>
+        {{ pw_form.current_password(class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm") }}
+        {% for err in pw_form.current_password.errors %}<p class="text-xs text-rose-600 mt-1">{{ err }}</p>{% endfor %}
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Password Baru</label>
+        {{ pw_form.new_password(class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm") }}
+        {% for err in pw_form.new_password.errors %}<p class="text-xs text-rose-600 mt-1">{{ err }}</p>{% endfor %}
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Konfirmasi Password Baru</label>
+        {{ pw_form.confirm_password(class="w-full px-4 py-2.5 rounded-xl border border-sage-200 focus:ring-2 focus:ring-emerald-500 outline-none text-sm") }}
+        {% for err in pw_form.confirm_password.errors %}<p class="text-xs text-rose-600 mt-1">{{ err }}</p>{% endfor %}
+      </div>
+      <button type="submit" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition">Perbarui Password</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
