@@ -1,0 +1,13 @@
+venv/
+.venv/
+env/
+.env
+.env.local
+backups/
+tests/
+.pytest_cache/
+__pycache__/
+*.pyc
+app/static/generated_images/*.png
+app/static/uploads/*
+.git/

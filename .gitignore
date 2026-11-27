@@ -27,5 +27,9 @@ app/static/generated_images/*
 # IDE & OS
 .vscode/
 .idea/
+.vercel/
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*
