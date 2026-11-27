@@ -33,7 +33,7 @@ class SupabaseStorageService:
             headers=SupabaseStorageService._headers("application/json"),
             timeout=10,
         )
-        if resp.status_code == 404:
+        if resp.status_code in (400, 404):
             requests.post(
                 f"{base_url}/storage/v1/bucket",
                 headers=SupabaseStorageService._headers("application/json"),

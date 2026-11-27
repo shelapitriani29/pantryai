@@ -115,6 +115,7 @@ class TestingConfig(Config):
     AI_API_KEY = ""
     IMAGE_PROVIDER = "disabled"
     IMAGE_API_KEY = ""
+    SUPABASE_SERVICE_ROLE_KEY = ""
     SQLALCHEMY_DATABASE_URI = os.environ.get("TEST_DATABASE_URL", "sqlite:///:memory:")
     SQLALCHEMY_ENGINE_OPTIONS = {}
 
