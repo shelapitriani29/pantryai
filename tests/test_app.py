@@ -553,10 +553,12 @@ def test_generator_unique_images_layout_persistence_and_failed_regenerate(app, c
     gen_html = Path("app/templates/recipes/generator.html").read_text(encoding="utf-8")
     assert "generator-results-grid" in gen_html
     assert "min-w-0" in gen_html
+    assert 'id="manual-ing-input" type="text"' in gen_html
 
     gen_js = Path("app/static/js/generator.js").read_text(encoding="utf-8")
     assert "btn-regen-card-img" in gen_js
     assert "failed_placeholder.svg" in gen_js
+    assert "Estimasi Nilai Gizi per Porsi" in gen_js
 
     # Prepare per-prompt distinct PNG generator
     app.config["GENERATED_IMAGE_FOLDER"] = str(tmp_path)
@@ -606,6 +608,7 @@ def test_generator_unique_images_layout_persistence_and_failed_regenerate(app, c
         card = payload["recipes"][0]
         assert card["image_status"] == "completed"
         assert card["image_id"] is not None
+        assert card["nutrition_info"] and card["nutrition_info"].get("protein") and card["nutrition_info"].get("calories")
         assert card["image_url"].startswith("/static/generated_images/")
         assert expected_kw in card["image_prompt"].lower()
         assert Path(tmp_path, Path(card["image_url"]).name).is_file()

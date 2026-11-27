@@ -101,8 +101,9 @@ class GeneratorHistoryService:
 
     @staticmethod
     def get_history_detail(user_id: int, history_id: int) -> dict:
-        from app.models import RecipeImage
+        from app.models import Recipe, RecipeImage
         from app.ai.image_providers.service import FAILED_PLACEHOLDER_URL, ImageGenerationService
+        from app.services.ai_service import AIService
 
         row = AIGeneratorHistory.query.filter_by(id=history_id, user_id=user_id).first()
         if not row:
@@ -111,9 +112,12 @@ class GeneratorHistoryService:
 
         # Rehydrate image mapping strictly by recipe_id without triggering any new generation
         recipe_ids = [r.get("recipe_id") or r.get("id") for r in detail.get("results", []) if (r.get("recipe_id") or r.get("id"))]
+        recipes_by_rid = {}
         active_imgs_by_rid = {}
         latest_imgs_by_rid = {}
         if recipe_ids:
+            for rec in Recipe.query.filter(Recipe.id.in_(recipe_ids)).all():
+                recipes_by_rid[rec.id] = rec
             all_imgs = (
                 RecipeImage.query.filter(RecipeImage.recipe_id.in_(recipe_ids))
                 .order_by(RecipeImage.id.desc())
@@ -130,6 +134,12 @@ class GeneratorHistoryService:
             if not rid:
                 continue
             card["recipe_id"] = rid
+            rec_obj = recipes_by_rid.get(rid)
+            if not card.get("nutrition_info"):
+                card["nutrition_info"] = (rec_obj.nutrition_info if rec_obj and rec_obj.nutrition_info else AIService.estimate_nutrition_per_serving(
+                    [{"name": i.get("name", "")} for i in (card.get("available_ingredients", []) + card.get("missing_ingredients", []))],
+                    card.get("meal_type", ""),
+                ))
             active_img = active_imgs_by_rid.get(rid)
             latest_img = latest_imgs_by_rid.get(rid)
             if active_img and ImageGenerationService.verify_local_generated_image(active_img.image_url):

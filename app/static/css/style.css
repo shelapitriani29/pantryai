@@ -75,18 +75,19 @@ body {
   }
 
   .recipe-gen-card-media {
-    width: 11.5rem;
-    min-width: 11.5rem;
-    max-width: 40%;
+    width: 13rem;
+    min-width: 13rem;
+    max-width: 34%;
     height: auto;
-    min-height: 14rem;
+    min-height: 15rem;
   }
 }
 
-@media (min-width: 1024px) and (max-width: 1279px) {
+@media (min-width: 1024px) {
   .recipe-gen-card-media {
-    width: 9.5rem;
-    min-width: 9.5rem;
+    width: 14.5rem;
+    min-width: 14.5rem;
+    max-width: 34%;
   }
 }
 

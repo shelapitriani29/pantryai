@@ -753,6 +753,36 @@ class AIService:
         return candidate
 
     @staticmethod
+    def estimate_nutrition_per_serving(ingredients: list[dict], meal_type: str = "") -> dict:
+        """Compute sensible per-serving nutrition estimates when LLM or DB entry lacks them."""
+        ing_text = " ".join((i.get("name") or "").lower() for i in (ingredients or []))
+        is_drink = (meal_type or "").lower() == "minuman"
+        is_dessert = (meal_type or "").lower() == "dessert"
+
+        kcal = 160 if is_drink else (340 if is_dessert else 380)
+        protein = 3 if is_drink else (7 if is_dessert else 16)
+        carbs = 28 if is_drink else (46 if is_dessert else 42)
+        fat = 3 if is_drink else (14 if is_dessert else 13)
+
+        if any(k in ing_text for k in ("ayam", "sapi", "daging", "ikan", "udang", "telur", "tahu", "tempe")):
+            protein += 12
+            kcal += 90
+            fat += 5
+        if any(k in ing_text for k in ("nasi", "mie", "kentang", "roti", "tepung", "oat")):
+            carbs += 16
+            kcal += 80
+        if any(k in ing_text for k in ("santan", "keju", "cream cheese", "mentega", "minyak")):
+            fat += 7
+            kcal += 65
+
+        return {
+            "calories": f"{kcal} kkal",
+            "protein": f"{protein} g",
+            "carbs": f"{carbs} g",
+            "fat": f"{fat} g",
+        }
+
+    @staticmethod
     def generate_recipes(
         user_id: int | None,
         owned_ingredients: list[str],
@@ -816,6 +846,8 @@ class AIService:
                 for item in raw_list:
                     parsed = AIService._validate_recipe_payload(item, servings, meal_type)
                     if parsed and _respects_preferences(parsed, preferences):
+                        if not parsed.get("nutrition_info"):
+                            parsed["nutrition_info"] = AIService.estimate_nutrition_per_serving(parsed.get("ingredients", []), parsed.get("meal_type", meal_type))
                         match = AIService.calculate_ingredient_match(parsed["ingredients"], owned_ingredients)
                         parsed.update(match)
                         validated.append(parsed)
@@ -839,6 +871,9 @@ class AIService:
             seed_offset=int(time.time()) if extra_instruction else 0,
             extra_instruction=extra_instruction,
         )
+        for fb in fallback_recipes:
+            if not fb.get("nutrition_info"):
+                fb["nutrition_info"] = AIService.estimate_nutrition_per_serving(fb.get("ingredients", []), fb.get("meal_type", meal_type))
         latency = int((time.perf_counter() - start) * 1000)
         AIService._log_usage(user_id, "generate_recipes", "fallback", "database-fallback", True, True, latency)
         return {"recipes": fallback_recipes, "used_fallback": True, "provider": "fallback"}

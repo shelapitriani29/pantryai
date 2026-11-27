@@ -138,6 +138,7 @@ def api_generate_recipes():
                 "total_time_minutes": recipe_obj.total_time_minutes,
                 "difficulty": recipe_obj.difficulty,
                 "servings": rec.get("servings", recipe_obj.servings),
+                "nutrition_info": recipe_obj.nutrition_info or rec.get("nutrition_info"),
                 "match_percentage": rec.get("match_percentage", 0),
                 "available_ingredients": rec.get("available_ingredients", []),
                 "missing_ingredients": rec.get("missing_ingredients", []),

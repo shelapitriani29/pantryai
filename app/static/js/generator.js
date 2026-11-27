@@ -348,6 +348,19 @@ document.addEventListener("DOMContentLoaded", () => {
           )
           .join("");
 
+        const nutr = r.nutrition_info && typeof r.nutrition_info === "object" ? r.nutrition_info : null;
+        const nutrBadges = nutr
+          ? `<div class="mt-2.5 p-2.5 rounded-xl bg-[#F8F3EC] border border-[#D8BFA6]/70">
+               <p class="text-[10px] font-bold uppercase tracking-wider text-[#5C4033] mb-1.5">Estimasi Nilai Gizi per Porsi</p>
+               <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                 <div class="px-2 py-1 rounded-lg bg-[#FFFDF9] border border-[#D8BFA6]/50"><span class="text-slate-400 block text-[10px]">Kalori</span><strong class="text-slate-800">${escapeHtml(nutr.calories || "-")}</strong></div>
+                 <div class="px-2 py-1 rounded-lg bg-[#FFFDF9] border border-[#D8BFA6]/50"><span class="text-slate-400 block text-[10px]">Protein</span><strong class="text-slate-800">${escapeHtml(nutr.protein || "-")}</strong></div>
+                 <div class="px-2 py-1 rounded-lg bg-[#FFFDF9] border border-[#D8BFA6]/50"><span class="text-slate-400 block text-[10px]">Karbohidrat</span><strong class="text-slate-800">${escapeHtml(nutr.carbs || "-")}</strong></div>
+                 <div class="px-2 py-1 rounded-lg bg-[#FFFDF9] border border-[#D8BFA6]/50"><span class="text-slate-400 block text-[10px]">Lemak</span><strong class="text-slate-800">${escapeHtml(nutr.fat || "-")}</strong></div>
+               </div>
+             </div>`
+          : "";
+
         return `
         <article class="card-premium card-hover recipe-gen-card" data-recipe-id="${recipeId}" data-image-status="${escapeHtml(rawStatus)}">
           <div class="recipe-gen-card-media">
@@ -369,6 +382,8 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
               <h3 class="text-base font-bold text-slate-800 leading-snug break-words">${escapeHtml(r.title)}</h3>
               <p class="text-xs text-slate-500 mt-1 line-clamp-2 break-words">${escapeHtml(r.description)}</p>
+
+              ${nutrBadges}
 
               <div class="mt-2.5 space-y-1.5">
                 ${availPills ? `<div class="flex flex-wrap items-center gap-1"><span class="text-[11px] font-semibold text-slate-500 mr-1">Tersedia:</span>${availPills}</div>` : ""}
