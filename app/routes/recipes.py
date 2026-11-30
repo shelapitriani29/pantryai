@@ -139,6 +139,8 @@ def api_generate_recipes():
                 "difficulty": recipe_obj.difficulty,
                 "servings": rec.get("servings", recipe_obj.servings),
                 "nutrition_info": recipe_obj.nutrition_info or rec.get("nutrition_info"),
+                "estimated_cost_idr": rec.get("estimated_cost_idr") or (recipe_obj.nutrition_info or {}).get("estimated_cost_idr"),
+                "cost_per_serving_idr": rec.get("cost_per_serving_idr") or (recipe_obj.nutrition_info or {}).get("cost_per_serving_idr"),
                 "match_percentage": rec.get("match_percentage", 0),
                 "available_ingredients": rec.get("available_ingredients", []),
                 "missing_ingredients": rec.get("missing_ingredients", []),
@@ -196,6 +198,31 @@ def recipe_detail(recipe_id: int):
     image_url = (latest_image.image_url if latest_image else None) or resolve_recipe_image(recipe.image_url, recipe.meal_type, recipe.title)
     prefs = RecipeService.get_user_preferences_dict(current_user.id)
 
+    ing_dicts = [{"name": ri.name, "quantity": ri.quantity, "unit": ri.unit} for ri in recipe.ingredients]
+    computed_nut = AIService.estimate_nutrition_per_serving(ing_dicts, meal_type=recipe.meal_type, servings=recipe.servings)
+    cost_info = AIService.estimate_recipe_cost(ing_dicts, servings=recipe.servings)
+    raw_nut = recipe.nutrition_info or {}
+    nutrition_display = {
+        "calories": raw_nut.get("calories") or computed_nut["calories"],
+        "protein": raw_nut.get("protein") or computed_nut["protein"],
+        "carbs": raw_nut.get("carbs") or computed_nut["carbs"],
+        "fat": raw_nut.get("fat") or computed_nut["fat"],
+        "saturated_fat": raw_nut.get("saturated_fat") or computed_nut["saturated_fat"],
+        "fiber": raw_nut.get("fiber") or computed_nut["fiber"],
+        "sugar": raw_nut.get("sugar") or computed_nut["sugar"],
+        "sodium": raw_nut.get("sodium") or computed_nut["sodium"],
+        "unknown_ingredients": raw_nut.get("unknown_ingredients") or computed_nut.get("unknown_ingredients", []),
+        "note": raw_nut.get("note") or computed_nut["note"],
+    }
+    if not raw_nut.get("estimated_cost_idr"):
+        cost_display = cost_info
+    else:
+        cost_display = {
+            "estimated_cost_idr": raw_nut.get("estimated_cost_idr", cost_info["estimated_cost_idr"]),
+            "cost_per_serving_idr": raw_nut.get("cost_per_serving_idr", cost_info["cost_per_serving_idr"]),
+            "cost_note": cost_info["cost_note"],
+        }
+
     return render_template(
         "recipes/detail.html",
         recipe=recipe,
@@ -203,8 +230,53 @@ def recipe_detail(recipe_id: int):
         latest_image=latest_image,
         image_versions=recipe.images,
         pantry_status=pantry_status,
+        nutrition_display=nutrition_display,
+        cost_display=cost_display,
         is_fav=is_fav,
         prefs=prefs,
+    )
+
+
+@recipes_bp.route("/api/recipes/<int:recipe_id>/scale", methods=["POST"])
+@login_required
+def api_scale_recipe(recipe_id: int):
+    try:
+        recipe = RecipeService.get_recipe_for_user(current_user.id, recipe_id)
+    except LookupError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    except PermissionError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 403
+
+    payload = request.get_json(silent=True) or {}
+    target_servings = parse_positive_int(payload.get("servings"), default=recipe.servings or 2, min_val=1, max_val=24)
+    base_servings = max(1, recipe.servings or 2)
+    scale = target_servings / base_servings
+
+    scaled_ingredients = []
+    for ri in recipe.ingredients:
+        scaled_qty = round(max(0.1, (ri.quantity or 1.0) * scale), 2)
+        scaled_ingredients.append(
+            {
+                "name": ri.name,
+                "quantity": scaled_qty,
+                "unit": ri.unit,
+            }
+        )
+
+    nutrition_info = AIService.estimate_nutrition_per_serving(
+        scaled_ingredients,
+        meal_type=recipe.meal_type,
+        servings=target_servings,
+    )
+    cost_info = AIService.estimate_recipe_cost(scaled_ingredients, servings=target_servings)
+    return jsonify(
+        {
+            "ok": True,
+            "servings": target_servings,
+            "ingredients": scaled_ingredients,
+            "nutrition_info": nutrition_info,
+            "cost_info": cost_info,
+        }
     )
 
 

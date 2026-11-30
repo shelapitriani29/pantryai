@@ -181,4 +181,64 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   });
+
+  // Interactive servings scaling + nutrition/cost recalculation
+  const servingsDisplay = document.getElementById("recipe-servings-display");
+  const decBtn = document.getElementById("btn-servings-dec");
+  const incBtn = document.getElementById("btn-servings-inc");
+
+  async function updateServings(newServings) {
+    if (newServings < 1 || newServings > 24) return;
+    try {
+      const data = await apiFetch(`/api/recipes/${recipeId}/scale`, {
+        method: "POST",
+        body: JSON.stringify({ servings: newServings }),
+      });
+      servingsDisplay.dataset.servings = String(data.servings);
+      servingsDisplay.textContent = `${data.servings} porsi`;
+
+      (data.ingredients || []).forEach((ing, idx) => {
+        const el = document.querySelector(`.ing-qty[data-ing-index="${idx}"]`);
+        if (el) el.textContent = ing.quantity;
+      });
+
+      const nut = data.nutrition_info || {};
+      const mapIds = {
+        "nut-calories": nut.calories,
+        "nut-protein": nut.protein,
+        "nut-carbs": nut.carbs,
+        "nut-fat": nut.fat,
+        "nut-sat-fat": nut.saturated_fat,
+        "nut-fiber": nut.fiber,
+        "nut-sugar": nut.sugar,
+        "nut-sodium": nut.sodium,
+      };
+      Object.entries(mapIds).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el && val) el.textContent = val;
+      });
+      const noteEl = document.getElementById("nut-note");
+      if (noteEl && nut.note) noteEl.textContent = `* ${nut.note}`;
+
+      const cost = data.cost_info || {};
+      const fmtIdr = (n) => `Rp ${Number(n || 0).toLocaleString("id-ID")}`;
+      const totEl = document.getElementById("cost-total-idr");
+      const perEl = document.getElementById("cost-per-serving-idr");
+      if (totEl) totEl.textContent = fmtIdr(cost.estimated_cost_idr);
+      if (perEl) perEl.textContent = fmtIdr(cost.cost_per_serving_idr);
+    } catch (err) {
+      toast(err.message, "danger");
+    }
+  }
+
+  if (servingsDisplay && decBtn && incBtn) {
+    decBtn.addEventListener("click", () => {
+      const cur = Number(servingsDisplay.dataset.servings || 2);
+      if (cur > 1) updateServings(cur - 1);
+    });
+    incBtn.addEventListener("click", () => {
+      const cur = Number(servingsDisplay.dataset.servings || 2);
+      if (cur < 24) updateServings(cur + 1);
+    });
+  }
 });

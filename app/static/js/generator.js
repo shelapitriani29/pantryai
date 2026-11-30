@@ -188,7 +188,7 @@ document.addEventListener("DOMContentLoaded", () => {
       historyBannerEl.classList.remove("hidden");
 
       emptyEl.classList.add("hidden");
-      renderResults(h.results || [], h.used_fallback);
+      renderResults(h.results || [], h.used_fallback, h.provider);
       loadHistoryList();
     } catch (err) {
       toast(err.message, "danger");
@@ -291,7 +291,7 @@ document.addEventListener("DOMContentLoaded", () => {
         activeHistoryId = data.history_id;
         setUrlHistoryParam(data.history_id);
       }
-      renderResults(data.recipes || [], data.used_fallback);
+      renderResults(data.recipes || [], data.used_fallback, data.provider);
       loadHistoryList();
       toast(`${(data.recipes || []).length} rekomendasi resep berhasil dibuat dan disimpan ke riwayat!`);
     } catch (err) {
@@ -315,18 +315,30 @@ document.addEventListener("DOMContentLoaded", () => {
     return `<span class="gen-img-status-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF1E6] border border-[#D8BFA6] text-[#5C4033] shadow-xs"><i class="fa-solid fa-triangle-exclamation"></i> Failed</span>`;
   }
 
-  function renderResults(recipes, usedFallback) {
+  function renderResults(recipes, usedFallback, provider = "") {
     if (!recipes.length) {
       emptyEl.classList.remove("hidden");
       return;
     }
 
-    const modeBadge = usedFallback
-      ? `<div class="p-3 rounded-xl bg-sage-50 border border-sage-200 text-xs text-slate-600 flex items-center gap-2 w-full">
+    const provName = (provider || "").toLowerCase();
+    let modeBadge = "";
+    if (provName === "cloudflare") {
+      modeBadge = `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 w-full">
+           <i class="fa-solid fa-cloud text-emerald-600 shrink-0"></i>
+           <span>Dihasilkan oleh <strong>Cloudflare Workers AI</strong> (Provider Utama).</span>
+         </div>`;
+    } else if (provName === "openrouter") {
+      modeBadge = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2 w-full">
+           <i class="fa-solid fa-shuffle text-amber-600 shrink-0"></i>
+           <span>Dihasilkan oleh <strong>OpenRouter</strong>${usedFallback ? " (Provider Alternatif)" : ""}.</span>
+         </div>`;
+    } else if (usedFallback) {
+      modeBadge = `<div class="p-3 rounded-xl bg-sage-50 border border-sage-200 text-xs text-slate-600 flex items-center gap-2 w-full">
            <i class="fa-solid fa-database text-emerald-600 shrink-0"></i>
            <span>Menggunakan Smart Culinary Engine berbasis database.</span>
-         </div>`
-      : "";
+         </div>`;
+    }
 
     const placeholderUrl = "/static/images/recipes/failed_placeholder.svg";
     const cardsHtml = recipes

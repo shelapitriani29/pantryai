@@ -46,18 +46,26 @@
           <h1 class="text-2xl sm:text-3xl font-bold text-slate-800">{{ recipe.title }}</h1>
           <p class="text-sm text-slate-600 mt-3 leading-relaxed">{{ recipe.description }}</p>
 
-          <div class="grid grid-cols-3 gap-3 mt-5 p-3.5 rounded-2xl bg-sage-50/80 border border-sage-100">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 p-3.5 rounded-2xl bg-sage-50/80 border border-sage-100">
             <div class="text-center">
-              <p class="text-xs text-slate-400">Estimasi Waktu</p>
-              <p class="text-sm font-bold text-slate-800 mt-0.5"><i class="fa-regular fa-clock text-emerald-600 mr-1"></i>{{ recipe.total_time_minutes }} mnt</p>
+              <p class="text-xs text-slate-400">Waktu Persiapan</p>
+              <p class="text-sm font-bold text-slate-800 mt-0.5"><i class="fa-solid fa-knife-kitchen text-emerald-600 mr-1"></i>{{ recipe.prep_time_minutes }} mnt</p>
             </div>
-            <div class="text-center border-x border-sage-200">
+            <div class="text-center sm:border-l border-sage-200">
+              <p class="text-xs text-slate-400">Waktu Memasak</p>
+              <p class="text-sm font-bold text-slate-800 mt-0.5"><i class="fa-regular fa-clock text-emerald-600 mr-1"></i>{{ recipe.cook_time_minutes }} mnt</p>
+            </div>
+            <div class="text-center sm:border-l border-sage-200">
               <p class="text-xs text-slate-400">Kesulitan</p>
               <p class="text-sm font-bold text-slate-800 mt-0.5"><i class="fa-solid fa-signal text-orange-500 mr-1"></i>{{ recipe.difficulty }}</p>
             </div>
-            <div class="text-center">
+            <div class="text-center sm:border-l border-sage-200">
               <p class="text-xs text-slate-400">Jumlah Porsi</p>
-              <p class="text-sm font-bold text-slate-800 mt-0.5"><i class="fa-solid fa-user-group text-sage-600 mr-1"></i>{{ recipe.servings }} porsi</p>
+              <div class="flex items-center justify-center gap-2 mt-0.5">
+                <button id="btn-servings-dec" type="button" class="w-6 h-6 rounded-md bg-white border border-sage-200 text-slate-600 hover:bg-emerald-50 text-xs font-bold no-print">-</button>
+                <span id="recipe-servings-display" data-servings="{{ recipe.servings }}" class="text-sm font-bold text-slate-800">{{ recipe.servings }} porsi</span>
+                <button id="btn-servings-inc" type="button" class="w-6 h-6 rounded-md bg-white border border-sage-200 text-slate-600 hover:bg-emerald-50 text-xs font-bold no-print">+</button>
+              </div>
             </div>
           </div>
         </div>
@@ -110,7 +118,7 @@
               <div>
                 <p class="text-sm font-semibold text-slate-800">{{ ing.name }}</p>
                 <p class="text-xs text-slate-500">
-                  {{ ing.quantity }} {{ ing.unit }}
+                  <span class="ing-qty" data-ing-index="{{ loop.index0 }}">{{ ing.quantity }}</span> {{ ing.unit }}
                   {% if ing.notes %} • {{ ing.notes }}{% endif %}
                 </p>
               </div>
@@ -136,35 +144,66 @@
         </ul>
       </div>
 
-      <!-- Nutrition Card -->
+      <!-- Nutrition Card (8-field per serving) -->
       <div class="card-premium p-6">
         <div class="flex items-center justify-between mb-3">
-          <h2 class="text-base font-bold text-slate-800">Informasi Nutrisi</h2>
+          <h2 class="text-base font-bold text-slate-800">Informasi Gizi per Porsi</h2>
           <span class="px-2 py-0.5 rounded-full bg-sage-100 text-sage-700 text-[11px] font-semibold">Estimasi</span>
         </div>
-        {% if recipe.nutrition_info %}
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
           <div class="p-3 rounded-xl bg-sage-50">
             <p class="text-[11px] text-slate-500">Kalori</p>
-            <p class="text-sm font-bold text-slate-800">{{ recipe.nutrition_info.get('calories', 'Tidak tersedia') }}</p>
+            <p id="nut-calories" class="text-sm font-bold text-slate-800">{{ nutrition_display.calories }}</p>
           </div>
           <div class="p-3 rounded-xl bg-sage-50">
             <p class="text-[11px] text-slate-500">Protein</p>
-            <p class="text-sm font-bold text-slate-800">{{ recipe.nutrition_info.get('protein', 'Tidak tersedia') }}</p>
+            <p id="nut-protein" class="text-sm font-bold text-slate-800">{{ nutrition_display.protein }}</p>
           </div>
           <div class="p-3 rounded-xl bg-sage-50">
             <p class="text-[11px] text-slate-500">Karbohidrat</p>
-            <p class="text-sm font-bold text-slate-800">{{ recipe.nutrition_info.get('carbs', 'Tidak tersedia') }}</p>
+            <p id="nut-carbs" class="text-sm font-bold text-slate-800">{{ nutrition_display.carbs }}</p>
           </div>
           <div class="p-3 rounded-xl bg-sage-50">
-            <p class="text-[11px] text-slate-500">Lemak</p>
-            <p class="text-sm font-bold text-slate-800">{{ recipe.nutrition_info.get('fat', 'Tidak tersedia') }}</p>
+            <p class="text-[11px] text-slate-500">Lemak Total</p>
+            <p id="nut-fat" class="text-sm font-bold text-slate-800">{{ nutrition_display.fat }}</p>
+          </div>
+          <div class="p-3 rounded-xl bg-sage-50">
+            <p class="text-[11px] text-slate-500">Lemak Jenuh</p>
+            <p id="nut-sat-fat" class="text-sm font-bold text-slate-800">{{ nutrition_display.saturated_fat }}</p>
+          </div>
+          <div class="p-3 rounded-xl bg-sage-50">
+            <p class="text-[11px] text-slate-500">Serat</p>
+            <p id="nut-fiber" class="text-sm font-bold text-slate-800">{{ nutrition_display.fiber }}</p>
+          </div>
+          <div class="p-3 rounded-xl bg-sage-50">
+            <p class="text-[11px] text-slate-500">Gula</p>
+            <p id="nut-sugar" class="text-sm font-bold text-slate-800">{{ nutrition_display.sugar }}</p>
+          </div>
+          <div class="p-3 rounded-xl bg-sage-50">
+            <p class="text-[11px] text-slate-500">Natrium</p>
+            <p id="nut-sodium" class="text-sm font-bold text-slate-800">{{ nutrition_display.sodium }}</p>
           </div>
         </div>
-        <p class="text-[11px] text-slate-400 mt-3">* Nilai di atas merupakan perkiraan per porsi dan bukan pengukuran laboratorium.</p>
-        {% else %}
-        <p class="text-xs text-slate-500">Informasi nutrisi tidak tersedia untuk resep ini.</p>
-        {% endif %}
+        <p id="nut-note" class="text-[11px] text-slate-400 mt-3">* {{ nutrition_display.note }}</p>
+      </div>
+
+      <!-- Estimated Cost Card -->
+      <div class="card-premium p-6">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-bold text-slate-800">Estimasi Biaya Resep</h2>
+          <span class="px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 text-[11px] font-semibold">Perkiraan</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3 rounded-xl bg-orange-50/60 border border-orange-100">
+            <p class="text-[11px] text-slate-500">Total Biaya Bahan</p>
+            <p id="cost-total-idr" class="text-sm font-bold text-slate-800">Rp {{ "{:,}".format(cost_display.estimated_cost_idr).replace(",", ".") }}</p>
+          </div>
+          <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100">
+            <p class="text-[11px] text-slate-500">Biaya per Porsi</p>
+            <p id="cost-per-serving-idr" class="text-sm font-bold text-emerald-700">Rp {{ "{:,}".format(cost_display.cost_per_serving_idr).replace(",", ".") }}</p>
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-2.5">* {{ cost_display.cost_note }}</p>
       </div>
     </div>
 

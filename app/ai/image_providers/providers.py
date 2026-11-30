@@ -172,9 +172,52 @@ class PollinationsImageProvider(BaseImageProvider):
         raise last_exc or RuntimeError("Pollinations gagal menghasilkan gambar.")
 
 
-def get_image_provider() -> tuple[BaseImageProvider | None, str, str]:
-    provider = current_app.config.get("IMAGE_PROVIDER", "pollinations").lower()
-    model = current_app.config.get("IMAGE_MODEL", "flux")
+class CloudflareImageProvider(BaseImageProvider):
+    name = "cloudflare"
+
+    def __init__(
+        self,
+        account_id: str,
+        api_token: str,
+        model: str = "@cf/black-forest-labs/flux-1-schnell",
+        timeout: int = 60,
+    ):
+        self.account_id = account_id.strip()
+        self.api_token = api_token.strip()
+        self.model = model or "@cf/black-forest-labs/flux-1-schnell"
+        self.timeout = timeout
+
+    def generate(self, prompt: str, size: str = "1024x1024", aspect_ratio: str = "4:3", quality: str = "standard") -> bytes:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/ai/run/{self.model}"
+        headers = {
+            "Authorization": f"Bearer {self.api_token}",
+            "Content-Type": "application/json",
+        }
+        payload: dict = {"prompt": prompt[:1000]}
+        if "flux" in self.model.lower():
+            payload["steps"] = 4
+
+        resp = requests.post(url, headers=headers, json=payload, timeout=self.timeout)
+        resp.raise_for_status()
+
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if ctype.startswith("image/"):
+            return _validate_and_normalize_png(resp.content)
+
+        data = resp.json()
+        if data.get("success") is False:
+            raise RuntimeError(f"Cloudflare Image error: {data.get('errors')}")
+        result = data.get("result") or {}
+        b64_img = result.get("image") if isinstance(result, dict) else None
+        if b64_img:
+            return _validate_and_normalize_png(base64.b64decode(b64_img))
+        raise RuntimeError("Respons Cloudflare Image tidak menyertakan data gambar.")
+
+
+def get_image_provider_chain() -> list[tuple[BaseImageProvider, str, str]]:
+    """Return ordered list of configured image providers (Cloudflare primary -> OpenRouter secondary)."""
+    provider = current_app.config.get("IMAGE_PROVIDER", "cloudflare").lower()
+    model = current_app.config.get("IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
     api_key = current_app.config.get("IMAGE_API_KEY") or current_app.config.get("AI_API_KEY", "")
     base_url = current_app.config.get("AI_BASE_URL", "")
     timeout = current_app.config.get("AI_TIMEOUT_SECONDS", 45)
@@ -190,15 +233,47 @@ def get_image_provider() -> tuple[BaseImageProvider | None, str, str]:
         pass
 
     if provider in ("disabled", "none", "placeholder"):
-        return None, provider, model
+        return []
+
+    chain: list[tuple[BaseImageProvider, str, str]] = []
+    cf_acc = current_app.config.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_tok = current_app.config.get("CLOUDFLARE_API_TOKEN", "").strip()
+    cf_model = current_app.config.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell").strip()
+
+    or_key = current_app.config.get("OPENROUTER_API_KEY", "").strip() or (
+        api_key if provider == "openrouter" else ""
+    )
+    or_img_model = current_app.config.get("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image").strip()
+    or_base = current_app.config.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip()
+
     if provider == "pollinations":
-        return PollinationsImageProvider(model=model, timeout=timeout), "pollinations", model
-    if not api_key:
-        return None, provider, model
+        chain.append((PollinationsImageProvider(model=model, timeout=timeout), "pollinations", model))
+        return chain
+    if provider == "openai" and api_key:
+        chain.append((OpenAIImageProvider(api_key=api_key, model=model, base_url=base_url or "https://api.openai.com/v1", timeout=timeout), "openai", model))
+        return chain
+    if provider == "gemini" and api_key:
+        chain.append((GeminiImageProvider(api_key=api_key, model=model, timeout=timeout), "gemini", model))
+        return chain
+
     if provider == "openrouter":
-        return OpenRouterImageProvider(api_key=api_key, model=model, base_url=base_url or "https://openrouter.ai/api/v1", timeout=timeout), "openrouter", model
-    if provider == "openai":
-        return OpenAIImageProvider(api_key=api_key, model=model, base_url=base_url or "https://api.openai.com/v1", timeout=timeout), "openai", model
-    if provider == "gemini":
-        return GeminiImageProvider(api_key=api_key, model=model, timeout=timeout), "gemini", model
+        if or_key:
+            chain.append((OpenRouterImageProvider(api_key=or_key, model=or_img_model, base_url=or_base, timeout=timeout), "openrouter", or_img_model))
+        if cf_acc and cf_tok:
+            chain.append((CloudflareImageProvider(account_id=cf_acc, api_token=cf_tok, model=cf_model, timeout=timeout), "cloudflare", cf_model))
+    else:
+        if cf_acc and cf_tok:
+            chain.append((CloudflareImageProvider(account_id=cf_acc, api_token=cf_tok, model=cf_model, timeout=timeout), "cloudflare", cf_model))
+        if or_key:
+            chain.append((OpenRouterImageProvider(api_key=or_key, model=or_img_model, base_url=or_base, timeout=timeout), "openrouter", or_img_model))
+
+    return chain
+
+
+def get_image_provider() -> tuple[BaseImageProvider | None, str, str]:
+    chain = get_image_provider_chain()
+    if chain:
+        return chain[0]
+    provider = current_app.config.get("IMAGE_PROVIDER", "cloudflare").lower()
+    model = current_app.config.get("IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
     return None, provider, model

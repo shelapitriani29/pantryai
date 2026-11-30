@@ -62,16 +62,28 @@ class Config:
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
 
     # AI Provider Config (never exposed to frontend)
-    AI_PROVIDER = os.environ.get("AI_PROVIDER", "openrouter").strip().lower()
+    CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    CLOUDFLARE_API_TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    CLOUDFLARE_AI_MODEL = os.environ.get("CLOUDFLARE_AI_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast").strip()
+    CLOUDFLARE_VISION_MODEL = os.environ.get("CLOUDFLARE_VISION_MODEL", "@cf/meta/llama-3.2-11b-vision-instruct").strip()
+    CLOUDFLARE_IMAGE_MODEL = os.environ.get("CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell").strip()
+
+    OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free").strip()
+    OPENROUTER_VISION_MODEL = os.environ.get("OPENROUTER_VISION_MODEL", "openrouter/free").strip()
+    OPENROUTER_IMAGE_MODEL = os.environ.get("OPENROUTER_IMAGE_MODEL", "google/gemini-2.5-flash-image").strip()
+    OPENROUTER_BASE_URL = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip()
+
+    AI_PROVIDER = os.environ.get("AI_PROVIDER", "cloudflare").strip().lower()
     AI_API_KEY = os.environ.get("AI_API_KEY", "").strip()
     AI_MODEL = os.environ.get("AI_MODEL", "openrouter/free").strip()
     AI_BASE_URL = os.environ.get("AI_BASE_URL", "").strip()
     AI_TIMEOUT_SECONDS = int(os.environ.get("AI_TIMEOUT_SECONDS", "45"))
 
     # AI Food Image Generation Config
-    IMAGE_PROVIDER = os.environ.get("IMAGE_PROVIDER", "pollinations").strip().lower()
+    IMAGE_PROVIDER = os.environ.get("IMAGE_PROVIDER", "cloudflare").strip().lower()
     IMAGE_API_KEY = os.environ.get("IMAGE_API_KEY", "").strip()
-    IMAGE_MODEL = os.environ.get("IMAGE_MODEL", "flux").strip()
+    IMAGE_MODEL = os.environ.get("IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell").strip()
     IMAGE_SIZE = os.environ.get("IMAGE_SIZE", "800x600").strip()
     IMAGE_ASPECT_RATIO = os.environ.get("IMAGE_ASPECT_RATIO", "4:3").strip()
     IMAGE_QUALITY = os.environ.get("IMAGE_QUALITY", "standard").strip()
@@ -111,6 +123,9 @@ class TestingConfig(Config):
     TESTING = True
     WTF_CSRF_ENABLED = False
     RATELIMIT_ENABLED = False
+    CLOUDFLARE_ACCOUNT_ID = ""
+    CLOUDFLARE_API_TOKEN = ""
+    OPENROUTER_API_KEY = ""
     AI_PROVIDER = "fallback"
     AI_API_KEY = ""
     IMAGE_PROVIDER = "disabled"

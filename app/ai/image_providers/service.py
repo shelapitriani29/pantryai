@@ -7,7 +7,8 @@ from flask import current_app
 from PIL import Image
 from app.extensions import db
 from app.models import AIUsageLog, ChatRecipe, ChatRecipeImage, Recipe, RecipeImage
-from app.ai.image_providers.providers import get_image_provider
+from app.ai.image_providers import providers as _img_providers_mod
+from app.ai.image_providers.providers import get_image_provider, get_image_provider_chain
 from app.utils.helpers import resolve_recipe_image
 from app.utils.validators import clean_text
 
@@ -66,12 +67,18 @@ class ImageGenerationService:
         main_ings = ", ".join([clean_text(i, 40) for i in (ingredients or [])[:6] if clean_text(i, 40)])
         diet_hint = f" Dietary style: {', '.join(dietary_tags[:3])}." if dietary_tags else ""
 
-        if "rendang" in name_l:
+        if "rendang" in name_l and not any(k in name_l for k in ("telur", "orak", "ayam", "ikan")):
             return (
-                f"Authentic Indonesian beef rendang ({clean_name}), dark brown slow-cooked beef chunks, "
-                "thick aromatic coconut spice sauce, garnished with lime leaves and toasted coconut, "
-                "served on a traditional ceramic plate, realistic traditional Indonesian food photography, "
+                f"Photorealistic Indonesian beef rendang ({clean_name}), dark brown slow-cooked tender beef chunks "
+                "coated in thick aromatic coconut spice rendang sauce, garnished with lime leaves, "
+                "served on a traditional ceramic plate, realistic Indonesian food photography, "
                 "natural soft lighting, high detail, no text, no watermark."
+            )
+        if "gehu" in name_l or "tahu isi" in name_l:
+            return (
+                f"Photorealistic Indonesian {clean_name}, crispy golden-brown deep-fried stuffed tofu fritters "
+                "filled with spicy stir-fried bean sprouts, shredded carrots, and red chili, served with fresh green bird's eye chilies on a ceramic plate, "
+                "realistic Indonesian street food photography, natural lighting, high detail, no text, no watermark."
             )
         if ("ayam" in name_l and ("tepung" in name_l or "crispy" in name_l or "panggang" in name_l or "goreng" in name_l)):
             return (
@@ -91,10 +98,28 @@ class ImageGenerationService:
                 "sliced chili, fried shallots, and sunny-side-up egg on a ceramic plate, "
                 "professional food photography, natural lighting, high detail, no text, no watermark."
             )
+        if "seblak" in name_l:
+            return (
+                f"Photorealistic Indonesian {clean_name}, authentic spicy savory Bandung seblak with wet chewy kerupuk crackers, "
+                f"{main_ings or 'shrimp, squid, meatballs, and boiled egg'} in rich red-orange kencur chili broth, "
+                "garnished with chopped scallions in a ceramic bowl, realistic Indonesian street food photography, "
+                "natural soft lighting, high detail, no text, no watermark."
+            )
+        if "katsu" in name_l:
+            return (
+                f"Photorealistic {clean_name}, crispy golden panko-breaded chicken katsu cutlet sliced neatly on a ceramic plate, "
+                "served with finely shredded fresh green cabbage, steamed white rice, and glossy dark tonkatsu sauce drizzle, "
+                "professional Japanese-style food photography, natural soft lighting, high detail, no text, no watermark."
+            )
         if "cheesecake" in name_l:
+            berry_hint = (
+                "topped with fresh sliced red strawberries and glossy strawberry compote glaze"
+                if any(k in name_l for k in ("strawberry", "stroberi"))
+                else "topped with fresh berries and mint garnish"
+            )
             return (
                 f"Photorealistic {clean_name}, creamy smooth baked cheesecake with golden biscuit crust, "
-                "one clean slice served on an artisanal stoneware plate with fresh berries and mint garnish, "
+                f"one clean slice {berry_hint} served on an artisanal stoneware plate, "
                 "professional dessert food photography, natural soft window lighting, high detail, no text, no watermark."
             )
         if "brownies" in name_l:
@@ -303,6 +328,42 @@ class ImageGenerationService:
         return None
 
     @staticmethod
+    def _resolve_image_chain() -> list:
+        """Resolve Dual AI image chain while honoring any monkeypatched get_image_provider()."""
+        if get_image_provider is not _img_providers_mod.get_image_provider:
+            prov, pname, mname = get_image_provider()
+            return [(prov, pname, mname)] if prov is not None else []
+        prov, pname, mname = _img_providers_mod.get_image_provider()
+        chain = get_image_provider_chain()
+        if prov is not None and (not chain or type(chain[0][0]) is not type(prov)):
+            return [(prov, pname, mname)] + [item for item in chain if item[1] != pname]
+        return chain
+
+    @staticmethod
+    def _generate_bytes_with_chain(
+        chain: list,
+        prompt: str,
+        cache_key: str,
+        size: str,
+        aspect_ratio: str,
+        quality: str,
+        force_regenerate: bool = False,
+    ) -> tuple[bytes, str, str]:
+        """Try each configured image provider once in order until one succeeds."""
+        last_exc = None
+        for prov, pname, mname in chain:
+            try:
+                gen_kwargs = {"prompt": prompt, "size": size, "aspect_ratio": aspect_ratio, "quality": quality}
+                if getattr(prov, "name", "") == "pollinations":
+                    seed_base = int(cache_key, 16) % 900000
+                    gen_kwargs["seed"] = (seed_base + int(time.time() * 100) % 90000) if force_regenerate else seed_base
+                png_bytes = prov.generate(**gen_kwargs)
+                return png_bytes, pname, mname
+            except Exception as exc:
+                last_exc = exc
+        raise last_exc or RuntimeError("Semua provider image generation gagal.")
+
+    @staticmethod
     def generate_for_recipe(recipe: Recipe, user_id: int | None = None, force_regenerate: bool = False) -> RecipeImage:
         """Generate and persistently store a unique food image bound strictly to recipe_id."""
         if not force_regenerate:
@@ -327,38 +388,43 @@ class ImageGenerationService:
             ingredients=ing_names,
             dietary_tags=recipe.dietary_tags,
         )
-        provider, provider_name, model_name = get_image_provider()
+        chain = ImageGenerationService._resolve_image_chain()
         size = current_app.config.get("IMAGE_SIZE", "800x600")
         aspect_ratio = current_app.config.get("IMAGE_ASPECT_RATIO", "4:3")
         quality = current_app.config.get("IMAGE_QUALITY", "standard")
 
         start = time.perf_counter()
-        if provider is None:
+        if not chain:
             return ImageGenerationService._save_failed_recipe_image(
                 recipe,
-                provider_name,
+                current_app.config.get("IMAGE_PROVIDER", "disabled"),
                 prompt,
                 "Provider image generation belum dikonfigurasi atau dinonaktifkan.",
             )
 
+        primary_name, primary_model = chain[0][1], chain[0][2]
         try:
-            gen_kwargs = {"prompt": prompt, "size": size, "aspect_ratio": aspect_ratio, "quality": quality}
-            if getattr(provider, "name", "") == "pollinations":
-                seed_base = int(cache_key, 16) % 900000
-                gen_kwargs["seed"] = (seed_base + int(time.time() * 100) % 90000) if force_regenerate else seed_base
-            png_bytes = provider.generate(**gen_kwargs)
+            png_bytes, used_prov, used_model = ImageGenerationService._generate_bytes_with_chain(
+                chain,
+                prompt=prompt,
+                cache_key=cache_key,
+                size=size,
+                aspect_ratio=aspect_ratio,
+                quality=quality,
+                force_regenerate=force_regenerate,
+            )
             record = ImageGenerationService._save_completed_recipe_image(
                 recipe,
                 png_bytes,
                 cache_key=cache_key,
-                provider_label=f"{provider_name}:{model_name}",
+                provider_label=f"{used_prov}:{used_model}",
                 prompt=prompt,
             )
-            ImageGenerationService._log_image_usage(user_id, provider_name, model_name, True, int((time.perf_counter() - start) * 1000))
+            ImageGenerationService._log_image_usage(user_id, used_prov, used_model, True, int((time.perf_counter() - start) * 1000))
             return record
         except Exception as exc:
             err_msg = clean_text(str(exc), 450)
-            if getattr(provider, "name", "") == "pollinations" and any(code in err_msg for code in ("402", "429", "503", "504", "Timeout", "timed out")):
+            if primary_name == "pollinations" and any(code in err_msg for code in ("402", "429", "503", "504", "Timeout", "timed out")):
                 ref_bytes = ImageGenerationService._fetch_dish_reference_photo(recipe.title)
                 if ref_bytes is not None:
                     record = ImageGenerationService._save_completed_recipe_image(
@@ -368,15 +434,15 @@ class ImageGenerationService:
                         provider_label="pollinations:culinary-ref",
                         prompt=prompt,
                     )
-                    ImageGenerationService._log_image_usage(user_id, provider_name, model_name, True, int((time.perf_counter() - start) * 1000))
+                    ImageGenerationService._log_image_usage(user_id, primary_name, primary_model, True, int((time.perf_counter() - start) * 1000))
                     return record
             record = ImageGenerationService._save_failed_recipe_image(
                 recipe,
-                f"{provider_name}:{model_name}",
+                f"{primary_name}:{primary_model}",
                 prompt,
                 err_msg,
             )
-            ImageGenerationService._log_image_usage(user_id, provider_name, model_name, False, int((time.perf_counter() - start) * 1000), err_msg)
+            ImageGenerationService._log_image_usage(user_id, primary_name, primary_model, False, int((time.perf_counter() - start) * 1000), err_msg)
             return record
 
     @staticmethod
@@ -418,35 +484,42 @@ class ImageGenerationService:
         if not pending_specs:
             return results_by_recipe_id
 
-        provider, provider_name, model_name = get_image_provider()
+        chain = ImageGenerationService._resolve_image_chain()
         size = current_app.config.get("IMAGE_SIZE", "800x600")
         aspect_ratio = current_app.config.get("IMAGE_ASPECT_RATIO", "4:3")
         quality = current_app.config.get("IMAGE_QUALITY", "standard")
 
-        if provider is None:
+        if not chain:
             for rec, _, prompt in pending_specs:
                 results_by_recipe_id[rec.id] = ImageGenerationService._save_failed_recipe_image(
                     rec,
-                    provider_name,
+                    current_app.config.get("IMAGE_PROVIDER", "disabled"),
                     prompt,
                     "Provider image generation belum dikonfigurasi atau dinonaktifkan.",
                 )
             return results_by_recipe_id
 
-        def _fetch_one(spec: tuple[Recipe, str, str]) -> tuple[int, str, str, bytes | None, str | None, int]:
+        primary_name, primary_model = chain[0][1], chain[0][2]
+
+        def _fetch_one(spec: tuple[Recipe, str, str]) -> tuple[int, str, str, bytes | None, str, str, str | None, int]:
             rec_obj, ckey, prm = spec
             t0 = time.perf_counter()
             try:
-                gen_kwargs = {"prompt": prm, "size": size, "aspect_ratio": aspect_ratio, "quality": quality}
-                if getattr(provider, "name", "") == "pollinations":
-                    gen_kwargs["seed"] = int(ckey, 16) % 900000
-                img_bytes = provider.generate(**gen_kwargs)
-                return rec_obj.id, ckey, prm, img_bytes, None, int((time.perf_counter() - t0) * 1000)
+                img_bytes, used_p, used_m = ImageGenerationService._generate_bytes_with_chain(
+                    chain,
+                    prompt=prm,
+                    cache_key=ckey,
+                    size=size,
+                    aspect_ratio=aspect_ratio,
+                    quality=quality,
+                    force_regenerate=force_regenerate,
+                )
+                return rec_obj.id, ckey, prm, img_bytes, used_p, used_m, None, int((time.perf_counter() - t0) * 1000)
             except Exception as exc:
-                return rec_obj.id, ckey, prm, None, clean_text(str(exc), 450), int((time.perf_counter() - t0) * 1000)
+                return rec_obj.id, ckey, prm, None, primary_name, primary_model, clean_text(str(exc), 450), int((time.perf_counter() - t0) * 1000)
 
         recipe_map = {rec.id: rec for rec, _, _ in pending_specs}
-        is_pollinations = getattr(provider, "name", "") == "pollinations"
+        is_pollinations = primary_name == "pollinations"
         if len(pending_specs) == 1 or is_pollinations:
             outcomes = []
             for idx_p, spec in enumerate(pending_specs):
@@ -458,9 +531,9 @@ class ImageGenerationService:
                 outcomes = list(pool.map(_fetch_one, pending_specs))
 
         used_sources: set[str] = set()
-        for rid, ckey, prm, img_bytes, err_msg, latency_ms in outcomes:
+        for rid, ckey, prm, img_bytes, used_p, used_m, err_msg, latency_ms in outcomes:
             rec_obj = recipe_map[rid]
-            prov_label = f"{provider_name}:{model_name}"
+            prov_label = f"{used_p}:{used_m}"
             if img_bytes is None and is_pollinations and err_msg and any(code in err_msg for code in ("402", "429", "503", "504", "Timeout", "timed out")):
                 ref_bytes = ImageGenerationService._fetch_dish_reference_photo(rec_obj.title, exclude_sources=used_sources)
                 if ref_bytes is not None:
@@ -475,18 +548,18 @@ class ImageGenerationService:
                         provider_label=prov_label,
                         prompt=prm,
                     )
-                    ImageGenerationService._log_image_usage(user_id, provider_name, model_name, True, latency_ms)
+                    ImageGenerationService._log_image_usage(user_id, used_p, used_m, True, latency_ms)
                     results_by_recipe_id[rid] = record
                     continue
                 except Exception as save_exc:
                     err_msg = clean_text(str(save_exc), 450)
             record = ImageGenerationService._save_failed_recipe_image(
                 rec_obj,
-                f"{provider_name}:{model_name}",
+                f"{primary_name}:{primary_model}",
                 prm,
                 err_msg or "Gagal menghasilkan gambar makanan.",
             )
-            ImageGenerationService._log_image_usage(user_id, provider_name, model_name, False, latency_ms, err_msg)
+            ImageGenerationService._log_image_usage(user_id, primary_name, primary_model, False, latency_ms, err_msg)
             results_by_recipe_id[rid] = record
 
         return results_by_recipe_id
@@ -512,19 +585,19 @@ class ImageGenerationService:
             description=chat_recipe.snapshot.get("description", ""),
             ingredients=ing_names,
         )
-        provider, provider_name, model_name = get_image_provider()
+        chain = ImageGenerationService._resolve_image_chain()
         size = current_app.config.get("IMAGE_SIZE", "1024x1024")
         aspect_ratio = current_app.config.get("IMAGE_ASPECT_RATIO", "4:3")
         quality = current_app.config.get("IMAGE_QUALITY", "standard")
-        placeholder_url = resolve_recipe_image(None, "", chat_recipe.recipe_name)
+        placeholder_url = FAILED_PLACEHOLDER_URL
 
         start = time.perf_counter()
-        if provider is None:
+        if not chain:
             img = ChatRecipeImage(
                 chat_recipe_id=chat_recipe.id,
                 image_url=placeholder_url,
                 storage_key="placeholder",
-                provider=provider_name,
+                provider=current_app.config.get("IMAGE_PROVIDER", "disabled"),
                 prompt=prompt,
                 generation_status="failed",
             )
@@ -532,12 +605,24 @@ class ImageGenerationService:
             db.session.commit()
             return img
 
+        primary_name, primary_model = chain[0][1], chain[0][2]
         try:
-            gen_kwargs = {"prompt": prompt, "size": size, "aspect_ratio": aspect_ratio, "quality": quality}
-            if force_regenerate and getattr(provider, "name", "") == "pollinations":
-                gen_kwargs["seed"] = int(time.time() * 1000) % 1000000
-            png_bytes = provider.generate(**gen_kwargs)
-            chat_storage_path = f"chat_recipes/{chat_recipe.user_id or 0}/{chat_recipe.id}/{uuid.uuid4().hex[:10]}.png"
+            cache_key = ImageGenerationService.build_recipe_cache_key(
+                recipe_id=chat_recipe.id,
+                recipe_name=chat_recipe.recipe_name,
+                description=chat_recipe.snapshot.get("description", ""),
+                ingredients=ing_names,
+            )
+            png_bytes, used_prov, used_model = ImageGenerationService._generate_bytes_with_chain(
+                chain,
+                prompt=prompt,
+                cache_key=cache_key,
+                size=size,
+                aspect_ratio=aspect_ratio,
+                quality=quality,
+                force_regenerate=force_regenerate,
+            )
+            chat_storage_path = f"chat_recipes/{user_id or 0}/{chat_recipe.id}/{uuid.uuid4().hex[:10]}.png"
             image_url, storage_key = ImageGenerationService._save_png_bytes(
                 png_bytes,
                 prefix=f"chat_{chat_recipe.id}",
@@ -547,13 +632,13 @@ class ImageGenerationService:
                 chat_recipe_id=chat_recipe.id,
                 image_url=image_url,
                 storage_key=storage_key,
-                provider=f"{provider_name}:{model_name}",
+                provider=f"{used_prov}:{used_model}",
                 prompt=prompt,
                 generation_status="completed",
             )
             db.session.add(img)
             db.session.commit()
-            ImageGenerationService._log_image_usage(user_id, provider_name, model_name, True, int((time.perf_counter() - start) * 1000))
+            ImageGenerationService._log_image_usage(user_id, used_prov, used_model, True, int((time.perf_counter() - start) * 1000))
             return img
         except Exception as exc:
             err_msg = clean_text(str(exc), 450)
@@ -561,11 +646,11 @@ class ImageGenerationService:
                 chat_recipe_id=chat_recipe.id,
                 image_url=placeholder_url,
                 storage_key="placeholder",
-                provider=f"{provider_name}:{model_name}",
+                provider=f"{primary_name}:{primary_model}",
                 prompt=prompt,
                 generation_status="failed",
             )
             db.session.add(img)
             db.session.commit()
-            ImageGenerationService._log_image_usage(user_id, provider_name, model_name, False, int((time.perf_counter() - start) * 1000), err_msg)
+            ImageGenerationService._log_image_usage(user_id, primary_name, primary_model, False, int((time.perf_counter() - start) * 1000), err_msg)
             return img

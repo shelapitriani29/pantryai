@@ -244,5 +244,165 @@ document.addEventListener("DOMContentLoaded", () => {
   catFilter.addEventListener("change", loadPantry);
   statusFilter.addEventListener("change", loadPantry);
 
+  // Vision AI Camera Scanner
+  const scanModal = document.getElementById("scan-modal");
+  const openScanBtn = document.getElementById("open-scan-pantry-btn");
+  const closeScanBtn = document.getElementById("close-scan-modal");
+  const scanFileInput = document.getElementById("scan-file-input");
+  const scanCameraBtn = document.getElementById("scan-camera-btn");
+  const scanCameraBox = document.getElementById("scan-camera-box");
+  const scanVideo = document.getElementById("scan-video");
+  const scanCaptureBtn = document.getElementById("scan-capture-btn");
+  const scanPreviewBox = document.getElementById("scan-preview-box");
+  const scanPreviewImg = document.getElementById("scan-preview-img");
+  const scanStatus = document.getElementById("scan-status");
+  const scanResultsBox = document.getElementById("scan-results-box");
+  const scanResultsList = document.getElementById("scan-results-list");
+  const scanProviderBadge = document.getElementById("scan-provider-badge");
+  const scanAddSelectedBtn = document.getElementById("scan-add-selected-btn");
+  let cameraStream = null;
+  let scannedItems = [];
+
+  function stopCamera() {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((t) => t.stop());
+      cameraStream = null;
+    }
+    if (scanCameraBox) scanCameraBox.classList.add("hidden");
+  }
+
+  if (openScanBtn && scanModal) {
+    openScanBtn.addEventListener("click", () => {
+      scanResultsBox.classList.add("hidden");
+      scanStatus.classList.add("hidden");
+      scanPreviewBox.classList.add("hidden");
+      scanModal.classList.remove("hidden");
+      scanModal.classList.add("flex");
+    });
+
+    closeScanBtn.addEventListener("click", () => {
+      stopCamera();
+      scanModal.classList.add("hidden");
+      scanModal.classList.remove("flex");
+    });
+
+    async function analyzeImagePayload(formDataOrJson, isFormData) {
+      scanStatus.classList.remove("hidden");
+      scanStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i>Menganalisis foto bahan makanan dengan Vision AI...`;
+      scanResultsBox.classList.add("hidden");
+      try {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+        const fetchOpts = isFormData
+          ? { method: "POST", headers: csrfToken ? { "X-CSRFToken": csrfToken } : {}, body: formDataOrJson }
+          : { method: "POST", headers: { "Content-Type": "application/json", ...(csrfToken ? { "X-CSRFToken": csrfToken } : {}) }, body: JSON.stringify(formDataOrJson) };
+        const resp = await fetch("/api/pantry/scan-image", fetchOpts);
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || "Gagal menganalisis gambar.");
+        }
+        scannedItems = data.items || [];
+        const provLabel = data.provider === "cloudflare" ? "Cloudflare Workers AI" : (data.provider === "openrouter" ? "OpenRouter Vision" : data.provider);
+        scanProviderBadge.textContent = `${provLabel}${data.used_fallback ? " (Alternatif)" : ""}`;
+        if (!scannedItems.length) {
+          scanStatus.innerHTML = `Tidak ada bahan makanan yang terdeteksi jelas pada foto. Coba foto dengan pencahayaan lebih baik.`;
+          return;
+        }
+        scanStatus.classList.add("hidden");
+        scanResultsList.innerHTML = scannedItems
+          .map(
+            (it, idx) => `
+            <label class="flex items-center gap-3 p-2.5 rounded-xl border border-sage-200 bg-sage-50/40">
+              <input type="checkbox" checked class="scan-item-check rounded text-emerald-600" data-idx="${idx}">
+              <div class="flex-1 grid grid-cols-3 gap-2">
+                <input type="text" class="scan-item-name col-span-2 px-2.5 py-1 rounded-lg border border-sage-200 text-xs font-semibold" data-idx="${idx}" value="${escapeHtml(it.name)}">
+                <div class="flex gap-1">
+                  <input type="number" step="0.1" min="0.1" class="scan-item-qty w-16 px-2 py-1 rounded-lg border border-sage-200 text-xs" data-idx="${idx}" value="${it.quantity}">
+                  <input type="text" class="scan-item-unit w-16 px-2 py-1 rounded-lg border border-sage-200 text-xs" data-idx="${idx}" value="${escapeHtml(it.unit)}">
+                </div>
+              </div>
+            </label>`
+          )
+          .join("");
+        scanResultsBox.classList.remove("hidden");
+      } catch (err) {
+        scanStatus.innerHTML = `<span class="text-rose-600"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${escapeHtml(err.message)}</span>`;
+      }
+    }
+
+    scanFileInput.addEventListener("change", async () => {
+      const file = scanFileInput.files?.[0];
+      if (!file) return;
+      stopCamera();
+      scanPreviewImg.src = URL.createObjectURL(file);
+      scanPreviewBox.classList.remove("hidden");
+      const fd = new FormData();
+      fd.append("image", file);
+      await analyzeImagePayload(fd, true);
+    });
+
+    scanCameraBtn.addEventListener("click", async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        toast("Kamera langsung tidak didukung browser ini. Gunakan tombol Upload Foto.", "warning");
+        return;
+      }
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        scanVideo.srcObject = cameraStream;
+        scanCameraBox.classList.remove("hidden");
+      } catch (err) {
+        toast("Tidak dapat mengakses kamera: " + err.message, "danger");
+      }
+    });
+
+    scanCaptureBtn.addEventListener("click", async () => {
+      if (!scanVideo.videoWidth) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = scanVideo.videoWidth;
+      canvas.height = scanVideo.videoHeight;
+      canvas.getContext("2d").drawImage(scanVideo, 0, 0);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      stopCamera();
+      scanPreviewImg.src = dataUrl;
+      scanPreviewBox.classList.remove("hidden");
+      await analyzeImagePayload({ image_base64: dataUrl }, false);
+    });
+
+    scanAddSelectedBtn.addEventListener("click", async () => {
+      const checks = Array.from(scanResultsList.querySelectorAll(".scan-item-check:checked"));
+      if (!checks.length) {
+        toast("Pilih minimal satu bahan.", "warning");
+        return;
+      }
+      scanAddSelectedBtn.disabled = true;
+      let addedCount = 0;
+      for (const chk of checks) {
+        const idx = Number(chk.dataset.idx);
+        const base = scannedItems[idx] || {};
+        const nameEl = scanResultsList.querySelector(`.scan-item-name[data-idx="${idx}"]`);
+        const qtyEl = scanResultsList.querySelector(`.scan-item-qty[data-idx="${idx}"]`);
+        const unitEl = scanResultsList.querySelector(`.scan-item-unit[data-idx="${idx}"]`);
+        try {
+          await apiFetch("/api/pantry", {
+            method: "POST",
+            body: JSON.stringify({
+              name: nameEl?.value.trim() || base.name,
+              quantity: Number(qtyEl?.value || base.quantity || 1),
+              unit: unitEl?.value.trim() || base.unit || "pcs",
+              category: base.category || "Lainnya",
+            }),
+          });
+          addedCount += 1;
+        } catch {
+          // Skip duplicates/invalid individually
+        }
+      }
+      scanAddSelectedBtn.disabled = false;
+      toast(`${addedCount} bahan berhasil ditambahkan ke Pantry!`);
+      scanModal.classList.add("hidden");
+      scanModal.classList.remove("flex");
+      loadPantry();
+    });
+  }
+
   loadPantry();
 });

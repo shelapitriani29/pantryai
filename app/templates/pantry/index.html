@@ -6,9 +6,14 @@
     <h1 class="text-2xl font-bold text-slate-800">Pantry & Bahan Makanan</h1>
     <p class="text-sm text-slate-500">Catat stok bahan di rumah agar AI bisa merekomendasikan masakan yang tepat.</p>
   </div>
-  <button id="open-add-pantry-btn" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl btn-emerald text-sm font-semibold">
-    <i class="fa-solid fa-plus"></i> Tambah Bahan Makanan
-  </button>
+  <div class="flex flex-wrap gap-2.5">
+    <button id="open-scan-pantry-btn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-sm font-semibold transition">
+      <i class="fa-solid fa-camera"></i> Scan Foto Bahan (Vision AI)
+    </button>
+    <button id="open-add-pantry-btn" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl btn-emerald text-sm font-semibold">
+      <i class="fa-solid fa-plus"></i> Tambah Bahan Makanan
+    </button>
+  </div>
 </div>
 
 <!-- Alert Bahan Mendekati Kedaluwarsa / Hampir Habis -->
@@ -133,6 +138,54 @@
         <button type="submit" class="px-5 py-2.5 rounded-xl btn-emerald text-sm font-semibold">Simpan Bahan</button>
       </div>
     </form>
+  </div>
+</div>
+<!-- Modal Scan Foto Bahan (Vision AI) -->
+<div id="scan-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+  <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <span class="text-xs font-bold text-orange-600 uppercase tracking-wide">Vision AI Scanner</span>
+        <h2 class="text-lg font-bold text-slate-800">Deteksi Bahan dari Foto / Kamera</h2>
+      </div>
+      <button id="close-scan-modal" type="button" class="p-2 rounded-lg text-slate-400 hover:bg-sage-50"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+    <div class="space-y-4">
+      <div class="flex flex-wrap gap-2">
+        <label class="flex-1 cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-sage-200 bg-sage-50/70 hover:bg-sage-100 text-slate-700 text-sm font-semibold">
+          <i class="fa-solid fa-upload text-emerald-600"></i> Pilih / Upload Foto
+          <input id="scan-file-input" type="file" accept="image/*" capture="environment" class="hidden">
+        </label>
+        <button id="scan-camera-btn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-sm font-semibold">
+          <i class="fa-solid fa-video"></i> Buka Kamera
+        </button>
+      </div>
+
+      <div id="scan-camera-box" class="hidden space-y-2">
+        <video id="scan-video" autoplay playsinline class="w-full rounded-xl bg-slate-900 max-h-60 object-cover"></video>
+        <button id="scan-capture-btn" type="button" class="w-full py-2.5 rounded-xl btn-orange text-sm font-semibold">
+          <i class="fa-solid fa-camera mr-1"></i> Ambil Foto & Analisis
+        </button>
+      </div>
+
+      <div id="scan-preview-box" class="hidden">
+        <img id="scan-preview-img" src="" alt="Preview Bahan" class="w-full max-h-56 object-contain rounded-xl bg-slate-100 border border-sage-100">
+      </div>
+
+      <div id="scan-status" class="hidden text-xs font-medium px-3 py-2 rounded-xl bg-sage-50 text-slate-600"></div>
+
+      <div id="scan-results-box" class="hidden space-y-3">
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-bold text-slate-800">Bahan Terdeteksi</p>
+          <span id="scan-provider-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700"></span>
+        </div>
+        <div id="scan-results-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+        <button id="scan-add-selected-btn" type="button" class="w-full py-2.5 rounded-xl btn-emerald text-sm font-semibold">
+          <i class="fa-solid fa-plus mr-1"></i> Tambahkan Bahan Terpilih ke Pantry
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}

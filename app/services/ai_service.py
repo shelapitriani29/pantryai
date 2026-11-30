@@ -359,31 +359,10 @@ class AIService:
         return provider, api_key, model, base_url, timeout
 
     @staticmethod
-    def _get_provider() -> tuple[BaseAIProvider | None, str, str]:
-        provider_name, api_key, model, base_url, timeout = AIService._get_runtime_config()
-        if not api_key or provider_name == "fallback":
-            return None, "fallback", "database-fallback"
-        if provider_name == "gemini":
-            return GeminiProvider(api_key=api_key, model=model, timeout=timeout), "gemini", model
-        if provider_name == "openrouter":
-            return (
-                OpenAICompatibleProvider(
-                    api_key=api_key,
-                    model=model,
-                    base_url=base_url or "https://openrouter.ai/api/v1",
-                    timeout=timeout,
-                    is_openrouter=True,
-                ),
-                "openrouter",
-                model,
-            )
-        if provider_name in ("openai", "openai_compatible"):
-            return (
-                OpenAICompatibleProvider(api_key=api_key, model=model, base_url=base_url, timeout=timeout),
-                provider_name,
-                model,
-            )
-        return None, "fallback", "database-fallback"
+    def _get_provider():
+        from app.ai.providers import get_llm_provider
+
+        return get_llm_provider()
 
     @staticmethod
     def _log_usage(
@@ -536,15 +515,35 @@ class AIService:
         if meal_type not in ("Sarapan", "Makan siang", "Makan malam", "Camilan", "Dessert", "Minuman"):
             meal_type = default_meal_type
 
+        computed_nutrition = AIService.estimate_nutrition_per_serving(ingredients, meal_type=meal_type, servings=serv)
+        cost_info = AIService.estimate_recipe_cost(ingredients, servings=serv)
         nutrition = raw_recipe.get("nutrition_info")
-        valid_nutrition = None
         if isinstance(nutrition, dict) and nutrition:
+            def _pick_nut(key: str, default_val: str) -> str:
+                raw_v = nutrition.get(key)
+                if raw_v is None or str(raw_v).strip() in ("", "None", "null", "Tidak tersedia"):
+                    return default_val
+                return clean_text(str(raw_v), 40)
+
             valid_nutrition = {
-                "calories": clean_text(str(nutrition.get("calories", "Tidak tersedia")), 40),
-                "protein": clean_text(str(nutrition.get("protein", "Tidak tersedia")), 40),
-                "carbs": clean_text(str(nutrition.get("carbs", "Tidak tersedia")), 40),
-                "fat": clean_text(str(nutrition.get("fat", "Tidak tersedia")), 40),
-                "note": "Estimasi perkiraan per porsi (bukan pengukuran laboratorium).",
+                "calories": _pick_nut("calories", computed_nutrition["calories"]),
+                "protein": _pick_nut("protein", computed_nutrition["protein"]),
+                "carbs": _pick_nut("carbs", computed_nutrition["carbs"]),
+                "fat": _pick_nut("fat", computed_nutrition["fat"]),
+                "saturated_fat": _pick_nut("saturated_fat", computed_nutrition["saturated_fat"]),
+                "fiber": _pick_nut("fiber", computed_nutrition["fiber"]),
+                "sugar": _pick_nut("sugar", computed_nutrition["sugar"]),
+                "sodium": _pick_nut("sodium", computed_nutrition["sodium"]),
+                "unknown_ingredients": computed_nutrition.get("unknown_ingredients", []),
+                "estimated_cost_idr": cost_info["estimated_cost_idr"],
+                "cost_per_serving_idr": cost_info["cost_per_serving_idr"],
+                "note": computed_nutrition["note"],
+            }
+        else:
+            valid_nutrition = {
+                **computed_nutrition,
+                "estimated_cost_idr": cost_info["estimated_cost_idr"],
+                "cost_per_serving_idr": cost_info["cost_per_serving_idr"],
             }
 
         return {
@@ -558,6 +557,8 @@ class AIService:
             "dietary_tags": [clean_text(t, 40) for t in (raw_recipe.get("dietary_tags") or []) if clean_text(t, 40)],
             "nutrition_info": valid_nutrition,
             "nutrition_is_estimated": True,
+            "estimated_cost_idr": cost_info["estimated_cost_idr"],
+            "cost_per_serving_idr": cost_info["cost_per_serving_idr"],
             "ingredients": ingredients,
             "steps": steps,
         }
@@ -752,34 +753,164 @@ class AIService:
             return None
         return candidate
 
+    # Per-100g reference nutrition (USDA/TKPI approximate values):
+    # (kcal, protein_g, carbs_g, fat_g, sat_fat_g, fiber_g, sugar_g, sodium_mg)
+    NUTRITION_PER_100G = {
+        "daging sapi": (250, 26.0, 0.0, 15.0, 6.0, 0.0, 0.0, 72),
+        "sapi": (250, 26.0, 0.0, 15.0, 6.0, 0.0, 0.0, 72),
+        "ayam": (165, 23.0, 0.0, 7.5, 2.2, 0.0, 0.0, 74),
+        "dada ayam": (165, 31.0, 0.0, 3.6, 1.0, 0.0, 0.0, 74),
+        "udang": (99, 24.0, 0.2, 0.3, 0.1, 0.0, 0.0, 111),
+        "cumi": (92, 15.6, 3.1, 1.4, 0.4, 0.0, 0.0, 44),
+        "bakso": (195, 13.0, 11.0, 11.0, 4.5, 0.2, 0.5, 580),
+        "ikan": (130, 20.0, 0.0, 5.0, 1.2, 0.0, 0.0, 60),
+        "telur": (143, 12.6, 0.7, 9.5, 3.1, 0.0, 0.4, 142),
+        "tahu": (76, 8.0, 1.9, 4.8, 0.7, 0.3, 0.6, 7),
+        "tempe": (193, 19.0, 9.4, 11.0, 2.2, 1.4, 0.0, 9),
+        "nasi": (130, 2.7, 28.0, 0.3, 0.1, 0.4, 0.1, 1),
+        "beras": (360, 7.0, 79.0, 0.7, 0.2, 1.3, 0.1, 5),
+        "mie": (138, 4.5, 25.0, 2.1, 0.4, 1.2, 0.6, 220),
+        "kerupuk": (420, 4.0, 72.0, 13.0, 5.0, 1.0, 1.0, 650),
+        "tepung terigu": (364, 10.0, 76.0, 1.0, 0.2, 2.7, 0.3, 2),
+        "tepung roti": (395, 13.0, 72.0, 5.3, 1.2, 4.5, 6.0, 732),
+        "panko": (395, 13.0, 72.0, 5.3, 1.2, 4.5, 6.0, 732),
+        "kentang": (77, 2.0, 17.0, 0.1, 0.0, 2.2, 0.8, 6),
+        "santan": (230, 2.3, 5.5, 24.0, 21.0, 2.2, 3.3, 15),
+        "susu": (61, 3.2, 4.8, 3.3, 1.9, 0.0, 5.0, 43),
+        "keju": (350, 22.0, 2.0, 28.0, 18.0, 0.0, 0.5, 620),
+        "cream cheese": (342, 6.0, 4.1, 34.0, 19.0, 0.0, 3.2, 321),
+        "mentega": (717, 0.9, 0.1, 81.0, 51.0, 0.0, 0.1, 11),
+        "margarin": (717, 0.2, 0.7, 80.0, 15.0, 0.0, 0.0, 750),
+        "minyak": (884, 0.0, 0.0, 100.0, 14.0, 0.0, 0.0, 0),
+        "gula": (387, 0.0, 100.0, 0.0, 0.0, 0.0, 100.0, 1),
+        "garam": (0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 38758),
+        "kecap manis": (260, 4.0, 60.0, 0.2, 0.0, 0.5, 52.0, 2400),
+        "kecap asin": (53, 8.1, 4.9, 0.6, 0.1, 0.8, 0.4, 5493),
+        "saus": (110, 1.5, 24.0, 0.5, 0.1, 1.0, 18.0, 980),
+        "bawang merah": (72, 2.5, 16.8, 0.1, 0.0, 3.2, 7.9, 12),
+        "bawang putih": (149, 6.4, 33.0, 0.5, 0.1, 2.1, 1.0, 17),
+        "cabai": (40, 1.9, 8.8, 0.4, 0.0, 1.5, 5.3, 9),
+        "tomat": (18, 0.9, 3.9, 0.2, 0.0, 1.2, 2.6, 5),
+        "kol": (25, 1.3, 5.8, 0.1, 0.0, 2.5, 3.2, 18),
+        "kubis": (25, 1.3, 5.8, 0.1, 0.0, 2.5, 3.2, 18),
+        "sayur": (25, 2.0, 4.5, 0.3, 0.0, 2.4, 1.5, 30),
+        "stroberi": (32, 0.7, 7.7, 0.3, 0.0, 2.0, 4.9, 1),
+        "strawberry": (32, 0.7, 7.7, 0.3, 0.0, 2.0, 4.9, 1),
+        "biskuit": (460, 7.0, 72.0, 16.0, 7.5, 2.5, 22.0, 380),
+        "cokelat": (546, 4.9, 61.0, 31.0, 18.0, 7.0, 48.0, 24),
+        "air": (0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2),
+    }
+
     @staticmethod
-    def estimate_nutrition_per_serving(ingredients: list[dict], meal_type: str = "") -> dict:
-        """Compute sensible per-serving nutrition estimates when LLM or DB entry lacks them."""
-        ing_text = " ".join((i.get("name") or "").lower() for i in (ingredients or []))
-        is_drink = (meal_type or "").lower() == "minuman"
-        is_dessert = (meal_type or "").lower() == "dessert"
+    def _ingredient_to_grams(name: str, quantity: float, unit: str) -> float:
+        u = (unit or "pcs").lower().strip()
+        n = (name or "").lower()
+        q = max(0.05, float(quantity or 1.0))
+        if u in ("gram", "g"):
+            return q
+        if u in ("kg",):
+            return q * 1000.0
+        if u in ("ml",):
+            return q
+        if u in ("liter", "l"):
+            return q * 1000.0
+        if u in ("sdm",):
+            return q * 15.0
+        if u in ("sdt",):
+            return q * 5.0
+        if u in ("cup", "gelas"):
+            return q * 240.0
+        if u in ("siung",):
+            return q * 4.0
+        if u in ("lembar",):
+            return q * 2.0
+        if u in ("butir", "biji"):
+            return q * (55.0 if "telur" in n else 15.0)
+        if u in ("ekor",):
+            return q * (180.0 if "ayam" in n else 35.0)
+        if u in ("potong", "buah"):
+            return q * (100.0 if any(k in n for k in ("ayam", "daging", "tahu", "tempe")) else 60.0)
+        if u in ("ikat", "bungkus", "porsi"):
+            return q * 80.0
+        return q * 50.0
 
-        kcal = 160 if is_drink else (340 if is_dessert else 380)
-        protein = 3 if is_drink else (7 if is_dessert else 16)
-        carbs = 28 if is_drink else (46 if is_dessert else 42)
-        fat = 3 if is_drink else (14 if is_dessert else 13)
+    @staticmethod
+    def estimate_recipe_cost(ingredients: list[dict], servings: int = 2) -> dict:
+        total_idr = 0
+        for ing in ingredients or []:
+            name = clean_text(ing.get("name"), 120)
+            if not name:
+                continue
+            qty = float(ing.get("quantity") or 1.0)
+            unit = clean_text(ing.get("unit"), 30) or "pcs"
+            total_idr += AIService._estimate_fallback_price_idr(name, qty, unit)
+        serv = max(1, int(servings or 2))
+        per_serving = int(round(total_idr / serv / 500.0) * 500) if total_idr else 0
+        return {
+            "estimated_cost_idr": int(total_idr),
+            "cost_per_serving_idr": max(500, per_serving) if total_idr else 0,
+            "cost_note": "Estimasi biaya bahan rata-rata pasar Indonesia (bukan harga pasti).",
+        }
 
-        if any(k in ing_text for k in ("ayam", "sapi", "daging", "ikan", "udang", "telur", "tahu", "tempe")):
-            protein += 12
-            kcal += 90
-            fat += 5
-        if any(k in ing_text for k in ("nasi", "mie", "kentang", "roti", "tepung", "oat")):
-            carbs += 16
-            kcal += 80
-        if any(k in ing_text for k in ("santan", "keju", "cream cheese", "mentega", "minyak")):
-            fat += 7
-            kcal += 65
+    @staticmethod
+    def estimate_nutrition_per_serving(ingredients: list[dict], meal_type: str = "", servings: int = 2) -> dict:
+        """Compute transparent per-serving 8-field nutrition estimates from ingredients and servings."""
+        serv = max(1, int(servings or 2))
+        totals = [0.0] * 8  # kcal, protein, carbs, fat, sat_fat, fiber, sugar, sodium
+        unknown_ingredients: list[str] = []
+
+        sorted_keys = sorted(AIService.NUTRITION_PER_100G.keys(), key=len, reverse=True)
+        for ing in ingredients or []:
+            raw_name = clean_text(ing.get("name"), 120)
+            if not raw_name:
+                continue
+            name_l = raw_name.lower()
+            qty = float(ing.get("quantity") or 1.0)
+            unit = clean_text(ing.get("unit"), 30) or "pcs"
+            grams = AIService._ingredient_to_grams(name_l, qty, unit)
+
+            matched_key = next((k for k in sorted_keys if k in name_l), None)
+            if matched_key:
+                profile = AIService.NUTRITION_PER_100G[matched_key]
+                factor = grams / 100.0
+                for idx in range(8):
+                    totals[idx] += profile[idx] * factor
+            else:
+                unknown_ingredients.append(raw_name)
+                # Conservative generic vegetable/spice fallback (25 kcal / 100g)
+                factor = min(grams, 50.0) / 100.0
+                totals[0] += 25.0 * factor
+                totals[2] += 5.0 * factor
+                totals[5] += 1.0 * factor
+
+        if totals[0] < 40:
+            is_drink = (meal_type or "").lower() == "minuman"
+            is_dessert = (meal_type or "").lower() == "dessert"
+            totals[0] = (140 if is_drink else (300 if is_dessert else 320)) * serv
+            totals[1] = (2 if is_drink else (6 if is_dessert else 14)) * serv
+            totals[2] = (26 if is_drink else (42 if is_dessert else 38)) * serv
+            totals[3] = (2 if is_drink else (12 if is_dessert else 11)) * serv
+            totals[4] = (1 if is_drink else (6 if is_dessert else 4)) * serv
+            totals[5] = 2.0 * serv
+            totals[6] = (18 if is_drink or is_dessert else 4) * serv
+            totals[7] = 350.0 * serv
+
+        per_s = [v / serv for v in totals]
+        note = "Estimasi perkiraan per porsi berdasarkan daftar bahan & jumlah porsi (bukan pengukuran laboratorium)."
+        if unknown_ingredients:
+            note += f" Keterbatasan: data nutrisi spesifik untuk {', '.join(unknown_ingredients[:4])} menggunakan estimasi umum."
 
         return {
-            "calories": f"{kcal} kkal",
-            "protein": f"{protein} g",
-            "carbs": f"{carbs} g",
-            "fat": f"{fat} g",
+            "calories": f"{int(round(per_s[0]))} kcal",
+            "protein": f"{round(per_s[1], 1)} g",
+            "carbs": f"{round(per_s[2], 1)} g",
+            "fat": f"{round(per_s[3], 1)} g",
+            "saturated_fat": f"{round(per_s[4], 1)} g",
+            "fiber": f"{round(per_s[5], 1)} g",
+            "sugar": f"{round(per_s[6], 1)} g",
+            "sodium": f"{int(round(per_s[7]))} mg",
+            "unknown_ingredients": unknown_ingredients,
+            "note": note,
         }
 
     @staticmethod
@@ -807,7 +938,7 @@ class AIService:
                 "1) Utamakan bahan yang sudah dimiliki pengguna. "
                 "2) Jangan pernah menganggap bahan tambahan yang tidak ada di daftar pengguna sebagai bahan pantry. "
                 "3) DILARANG KERAS menggunakan bahan alergi pengguna atau melanggar preferensi diet pengguna. "
-                "4) Untuk nutrition_info, berikan estimasi wajar per porsi atau null jika tidak pasti."
+                "4) Untuk nutrition_info, berikan estimasi wajar per porsi meliputi calories, protein, carbs, fat, saturated_fat, fiber, sugar, sodium."
             )
             user_prompt = json.dumps(
                 {
@@ -830,7 +961,16 @@ class AIService:
                                 "difficulty": difficulty,
                                 "servings": servings,
                                 "dietary_tags": ["Halal"],
-                                "nutrition_info": {"calories": "350 kkal", "protein": "20 g", "carbs": "35 g", "fat": "12 g"},
+                                "nutrition_info": {
+                                    "calories": "350 kcal",
+                                    "protein": "20 g",
+                                    "carbs": "35 g",
+                                    "fat": "12 g",
+                                    "saturated_fat": "4 g",
+                                    "fiber": "3 g",
+                                    "sugar": "5 g",
+                                    "sodium": "520 mg",
+                                },
                                 "ingredients": [{"name": "string", "quantity": 100, "unit": "gram", "notes": "", "is_optional": False}],
                                 "steps": [{"step_number": 1, "instruction": "string", "estimated_minutes": 5}],
                             }
@@ -841,20 +981,32 @@ class AIService:
             )
             try:
                 raw = provider.complete_json(system_prompt, user_prompt)
+                actual_provider = getattr(provider, "last_provider_used", provider_name)
+                actual_model = getattr(provider, "last_model_used", model_name)
+                used_alt = bool(getattr(provider, "used_fallback", False))
                 raw_list = raw.get("recipes", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
                 validated = []
                 for item in raw_list:
                     parsed = AIService._validate_recipe_payload(item, servings, meal_type)
                     if parsed and _respects_preferences(parsed, preferences):
                         if not parsed.get("nutrition_info"):
-                            parsed["nutrition_info"] = AIService.estimate_nutrition_per_serving(parsed.get("ingredients", []), parsed.get("meal_type", meal_type))
+                            parsed["nutrition_info"] = AIService.estimate_nutrition_per_serving(
+                                parsed.get("ingredients", []),
+                                parsed.get("meal_type", meal_type),
+                                servings=parsed.get("servings", servings),
+                            )
                         match = AIService.calculate_ingredient_match(parsed["ingredients"], owned_ingredients)
                         parsed.update(match)
                         validated.append(parsed)
                 if validated:
                     latency = int((time.perf_counter() - start) * 1000)
-                    AIService._log_usage(user_id, "generate_recipes", provider_name, model_name, False, True, latency)
-                    return {"recipes": validated[:count], "used_fallback": False, "provider": provider_name}
+                    AIService._log_usage(user_id, "generate_recipes", actual_provider, actual_model, used_alt, True, latency)
+                    return {
+                        "recipes": validated[:count],
+                        "used_fallback": used_alt,
+                        "provider": actual_provider,
+                        "model": actual_model,
+                    }
             except Exception as exc:
                 latency = int((time.perf_counter() - start) * 1000)
                 AIService._log_usage(user_id, "generate_recipes", provider_name, model_name, True, False, latency, str(exc))
@@ -872,11 +1024,15 @@ class AIService:
             extra_instruction=extra_instruction,
         )
         for fb in fallback_recipes:
-            if not fb.get("nutrition_info"):
-                fb["nutrition_info"] = AIService.estimate_nutrition_per_serving(fb.get("ingredients", []), fb.get("meal_type", meal_type))
+            fb_servings = fb.get("servings", servings)
+            fb_nut = AIService.estimate_nutrition_per_serving(fb.get("ingredients", []), fb.get("meal_type", meal_type), servings=fb_servings)
+            fb_cost = AIService.estimate_recipe_cost(fb.get("ingredients", []), servings=fb_servings)
+            fb["nutrition_info"] = {**fb_nut, **fb_cost}
+            fb["estimated_cost_idr"] = fb_cost["estimated_cost_idr"]
+            fb["cost_per_serving_idr"] = fb_cost["cost_per_serving_idr"]
         latency = int((time.perf_counter() - start) * 1000)
         AIService._log_usage(user_id, "generate_recipes", "fallback", "database-fallback", True, True, latency)
-        return {"recipes": fallback_recipes, "used_fallback": True, "provider": "fallback"}
+        return {"recipes": fallback_recipes, "used_fallback": True, "provider": "fallback", "model": "database-fallback"}
 
     @staticmethod
     def generate_cooking_instructions(title: str, ingredients: list[dict]) -> list[dict]:
@@ -1453,9 +1609,21 @@ class AIService:
         start = time.perf_counter()
 
         if provider is not None:
+            culinary_hints = {
+                "gehu": "Gehu (Toge Tahu) adalah tahu pong/tahu goreng khas Sunda yang diisi tumisan tauge, wortel, kol, dan cabai rawit pedas, lalu dibalut adonan tepung dan digoreng renyah.",
+                "seblak": "Seblak adalah masakan khas Bandung berkuah pedas gurih dengan bumbu kencur dan bawang putih, berisi kerupuk basah, telur, bakso/seafood, atau sayuran.",
+                "cireng": "Cireng adalah camilan goreng khas Sunda dari tepung tapioka/aci yang kenyal dan renyah.",
+                "combro": "Combro adalah gorengan parutan singkong khas Sunda berisi oncom pedas.",
+                "mendoan": "Tempe mendoan adalah tempe iris tipis yang digoreng setengah matang dengan balutan tepung berbumbu kunyit, ketumbar, dan daun bawang.",
+                "cilok": "Cilok adalah bola-bola kenyal dari tepung tapioka/aci khas Sunda yang disajikan dengan bumbu kacang atau kuah pedas.",
+                "batagor": "Batagor adalah bakso tahu goreng khas Bandung dengan saus kacang.",
+            }
+            msg_l = msg_clean.lower()
+            matched_hints = [hint for kw, hint in culinary_hints.items() if kw in msg_l]
             system_prompt = (
                 "Anda adalah Asisten Chef & Perencana Belanja Dapur PantryAI berbahasa Indonesia. "
                 "Ketika pengguna ingin membuat suatu masakan/kue/minuman, jawab dengan ramah dalam format JSON valid. "
+                "ATURAN WAJIB: 'dish_name' HARUS persis sesuai nama hidangan yang diminta pengguna di user_request (JANGAN pernah mengganti hidangan menjadi menu lain seperti gado-gado atau lainnya). "
                 "Sertakan daftar bahan lengkap yang dibutuhkan beserta takaran, langkah memasak, tips chef, dan estimasi harga pasar wajar di Indonesia (Rupiah/IDR, integer). "
                 "Hormati preferensi diet dan alergi pengguna. Jika pengguna memiliki alergi terhadap suatu bahan, jangan rekomendasikan bahan tersebut."
             )
@@ -1464,32 +1632,32 @@ class AIService:
                 if isinstance(h, dict) and h.get("role") in ("user", "assistant"):
                     compact_history.append({"role": h["role"], "text": clean_text(h.get("text"), 300)})
 
-            user_prompt = json.dumps(
-                {
-                    "user_request": msg_clean,
-                    "conversation_history": compact_history,
-                    "owned_pantry_ingredients": owned_names_display,
-                    "user_preferences": preferences or {},
-                    "required_json_schema": {
-                        "reply": "Penjelasan ramah dan ringkas untuk pengguna",
-                        "dish_name": "Nama hidangan yang ingin dibuat",
-                        "servings": 2,
-                        "ingredients": [
-                            {
-                                "name": "Nama bahan",
-                                "quantity": 250,
-                                "unit": "gram",
-                                "category": "Daging",
-                                "estimated_price_idr": 15000,
-                                "notes": "catatan singkat",
-                            }
-                        ],
-                        "steps": [{"step_number": 1, "instruction": "Langkah memasak"}],
-                        "cooking_tips": ["Tips singkat memasak"],
-                    },
+            user_prompt_obj = {
+                "user_request": msg_clean,
+                "conversation_history": compact_history,
+                "owned_pantry_ingredients": owned_names_display,
+                "user_preferences": preferences or {},
+                "required_json_schema": {
+                    "reply": "Penjelasan ramah dan ringkas untuk pengguna",
+                    "dish_name": "Nama hidangan persis seperti yang diminta pengguna",
+                    "servings": 2,
+                    "ingredients": [
+                        {
+                            "name": "Nama bahan",
+                            "quantity": 250,
+                            "unit": "gram",
+                            "category": "Daging",
+                            "estimated_price_idr": 15000,
+                            "notes": "catatan singkat",
+                        }
+                    ],
+                    "steps": [{"step_number": 1, "instruction": "Langkah memasak"}],
+                    "cooking_tips": ["Tips singkat memasak"],
                 },
-                ensure_ascii=False,
-            )
+            }
+            if matched_hints:
+                user_prompt_obj["culinary_context"] = " ".join(matched_hints)
+            user_prompt = json.dumps(user_prompt_obj, ensure_ascii=False)
 
             try:
                 raw = provider.complete_json(system_prompt, user_prompt)
@@ -1624,3 +1792,88 @@ class AIService:
             "provider": "fallback",
             **eval_res,
         }
+
+    @staticmethod
+    def analyze_pantry_image(user_id: int | None, image_bytes: bytes, mime_type: str = "image/jpeg") -> dict:
+        """Analyze an uploaded or camera-captured food photo using Vision AI (Cloudflare primary -> OpenRouter fallback)."""
+        from io import BytesIO
+        from PIL import Image
+        from app.ai.providers import get_vision_provider
+
+        start = time.perf_counter()
+        # Validate and resize image to keep payload compact & safe
+        img = Image.open(BytesIO(image_bytes))
+        img.verify()
+        img = Image.open(BytesIO(image_bytes)).convert("RGB")
+        img.thumbnail((1024, 1024))
+        buf = BytesIO()
+        img.save(buf, format="JPEG", quality=85)
+        normalized_bytes = buf.getvalue()
+
+        provider, provider_name, model_name = get_vision_provider()
+        if provider is None:
+            return {
+                "ok": False,
+                "items": [],
+                "provider": "disabled",
+                "model": "none",
+                "used_fallback": False,
+                "error": "Vision AI belum dikonfigurasi. Atur CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN atau OPENROUTER_API_KEY.",
+            }
+
+        prompt = (
+            "Identifikasi semua bahan makanan yang terlihat pada foto ini untuk dimasukkan ke daftar pantry dapur. "
+            "Keluarkan HANYA JSON valid dengan format: "
+            '{"items": [{"name": "Nama bahan (Bahasa Indonesia)", "quantity": 1, "unit": "pcs|gram|kg|liter|ml|ikat|butir", "category": "Sayuran|Buah-buahan|Protein|Bumbu dan rempah|Produk susu|Bahan kering|Lainnya"}]}. '
+            "Jika tidak ada bahan makanan yang jelas, kembalikan {\"items\": []}."
+        )
+        try:
+            raw = provider.analyze_image(normalized_bytes, "image/jpeg", prompt)
+            actual_provider = getattr(provider, "last_provider_used", provider_name)
+            actual_model = getattr(provider, "last_model_used", model_name)
+            used_alt = bool(getattr(provider, "used_fallback", False))
+            raw_items = raw.get("items", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+
+            cleaned_items = []
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    continue
+                name = clean_text(item.get("name"), 100)
+                if not name:
+                    continue
+                try:
+                    qty = round(max(0.1, min(1000.0, float(item.get("quantity", 1)))), 2)
+                except (TypeError, ValueError):
+                    qty = 1.0
+                unit = clean_text(item.get("unit"), 30) or "pcs"
+                category = clean_text(item.get("category"), 50) or "Lainnya"
+                cleaned_items.append(
+                    {
+                        "name": name,
+                        "quantity": qty,
+                        "unit": unit,
+                        "category": category,
+                    }
+                )
+
+            latency = int((time.perf_counter() - start) * 1000)
+            AIService._log_usage(user_id, "vision_scan_pantry", actual_provider, actual_model, used_alt, True, latency)
+            return {
+                "ok": True,
+                "items": cleaned_items,
+                "provider": actual_provider,
+                "model": actual_model,
+                "used_fallback": used_alt,
+            }
+        except Exception as exc:
+            latency = int((time.perf_counter() - start) * 1000)
+            err_msg = clean_text(str(exc), 450)
+            AIService._log_usage(user_id, "vision_scan_pantry", provider_name, model_name, True, False, latency, err_msg)
+            return {
+                "ok": False,
+                "items": [],
+                "provider": provider_name,
+                "model": model_name,
+                "used_fallback": True,
+                "error": f"Gagal menganalisis foto bahan: {err_msg}",
+            }
